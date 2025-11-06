@@ -1,0 +1,44 @@
+# Environment
+.env
+.env.local
+*.local
+
+# Go
+gateway/bin/
+*.exe
+*.test
+*.out
+
+# Java
+orchestrator/target/
+*.class
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.coverage
+coverage.xml
+htmlcov/
+.mypy_cache/
+.ruff_cache/
+
+# Node / Next.js
+node_modules/
+frontend/.next/
+frontend/out/
+frontend/next-env.d.ts
+npm-debug.log*
+
+# Tooling output
+coverage/
+reports/
+*.log
+
+# Editors / OS
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
