@@ -1,0 +1,35 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    name: validate manifests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Validate docker-compose file
+        run: docker compose -f docker-compose.yml config --quiet
+
+      - name: Check migrations are named correctly
+        run: |
+          set -euo pipefail
+          for f in infra/postgres/migrations/*.sql; do
+            base="$(basename "$f")"
+            if ! echo "$base" | grep -Eq '^V[0-9]+__[a-z0-9_]+\.sql$'; then
+              echo "::error file=$f::migration must match V<n>__<name>.sql"
+              exit 1
+            fi
+          done
