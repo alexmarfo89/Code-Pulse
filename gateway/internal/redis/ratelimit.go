@@ -15,6 +15,8 @@ import (
 
 	"github.com/gin-gonic/gin"
 	goredis "github.com/redis/go-redis/v9"
+
+	"github.com/alexmarfo89/Code-Pulse/gateway/internal/metrics"
 )
 
 // slidingWindow trims expired hits, counts what remains and admits the caller
@@ -156,6 +158,7 @@ func (r *RateLimiter) Middleware(key KeyFunc) gin.HandlerFunc {
 		c.Header("RateLimit-Remaining", strconv.Itoa(decision.Remaining))
 
 		if !decision.Allowed {
+			metrics.RateLimitedTotal.Inc()
 			retry := int(math.Ceil(decision.RetryAfter.Seconds()))
 			if retry < 1 {
 				retry = 1

@@ -23,6 +23,8 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/gorilla/websocket"
+
+	"github.com/alexmarfo89/Code-Pulse/gateway/internal/metrics"
 )
 
 const (
@@ -110,19 +112,19 @@ func (h *Hub) Run(ctx context.Context) {
 				close(client.send)
 				delete(h.clients, client)
 			}
-			h.count.Store(0)
+			h.setCount(0)
 			return
 
 		case client := <-h.register:
 			h.clients[client] = struct{}{}
-			h.count.Store(int64(len(h.clients)))
+			h.setCount(len(h.clients))
 			slog.Info("websocket client registered", "user", client.user, "clients", len(h.clients))
 
 		case client := <-h.unregister:
 			if _, ok := h.clients[client]; ok {
 				delete(h.clients, client)
 				close(client.send)
-				h.count.Store(int64(len(h.clients)))
+				h.setCount(len(h.clients))
 				slog.Info("websocket client removed", "user", client.user, "clients", len(h.clients))
 			}
 
@@ -134,12 +136,19 @@ func (h *Hub) Run(ctx context.Context) {
 					// Slow consumer: drop it and let the browser reconnect.
 					delete(h.clients, client)
 					close(client.send)
-					h.count.Store(int64(len(h.clients)))
+					h.setCount(len(h.clients))
 					h.dropped.Add(1)
+					metrics.WebSocketDroppedTotal.Inc()
 				}
 			}
 		}
 	}
+}
+
+// setCount keeps the atomic counter and the Prometheus gauge in step.
+func (h *Hub) setCount(n int) {
+	h.count.Store(int64(n))
+	metrics.WebSocketClients.Set(float64(n))
 }
 
 // ClientCount reports the number of live subscribers.
@@ -302,6 +311,7 @@ func (h *Hub) streamOnce(ctx context.Context, client *http.Client, streamURL str
 		if event == "heartbeat" || len(bytes.TrimSpace(data)) == 0 {
 			return
 		}
+		metrics.SseFramesTotal.Inc()
 		h.Broadcast(event, json.RawMessage(data))
 	})
 }
