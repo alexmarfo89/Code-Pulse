@@ -22,8 +22,12 @@ import (
 	"github.com/alexmarfo89/Code-Pulse/gateway/internal/ws"
 )
 
+// version is stamped at build time via -ldflags.
+var version = "dev"
+
 func main() {
 	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: logLevel()})))
+	slog.Info("starting codepulse gateway", "version", version)
 
 	if err := run(); err != nil {
 		slog.Error("gateway exited with error", "error", err)

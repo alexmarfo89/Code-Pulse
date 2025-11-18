@@ -45,6 +45,35 @@ services:
     logging: *default-logging
     networks: [codepulse]
 
+  gateway:
+    build:
+      context: ./gateway
+      args:
+        VERSION: ${CODEPULSE_VERSION:-dev}
+    image: ghcr.io/alexmarfo89/codepulse-gateway:${CODEPULSE_VERSION:-dev}
+    container_name: codepulse-gateway
+    restart: unless-stopped
+    depends_on:
+      redis:
+        condition: service_healthy
+    environment:
+      GATEWAY_PORT: "8081"
+      GITHUB_WEBHOOK_SECRET: ${GITHUB_WEBHOOK_SECRET:?set GITHUB_WEBHOOK_SECRET in .env}
+      JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env}
+      REDIS_URL: redis://redis:6379
+      RATE_LIMIT_RPS: ${RATE_LIMIT_RPS:-20}
+      ORCHESTRATOR_URL: http://orchestrator:8080
+      DB_HOST: postgres
+      DB_NAME: ${DB_NAME:-codepulse}
+      DB_USER: ${DB_USER:-codepulse}
+      DB_PASSWORD: ${DB_PASSWORD:-codepulse}
+      WS_ALLOWED_ORIGINS: ${WS_ALLOWED_ORIGINS:-http://localhost:3000}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+    ports:
+      - "8081:8081"
+    logging: *default-logging
+    networks: [codepulse]
+
   prometheus:
     image: prom/prometheus:v2.53.0
     container_name: codepulse-prometheus
