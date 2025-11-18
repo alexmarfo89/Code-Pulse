@@ -10,16 +10,16 @@ import (
 // Actions that produce new code worth analysing. Everything else (labelled,
 // assigned, closed, ...) is acknowledged and dropped.
 var analysableActions = map[string]bool{
-	"opened":            true,
-	"reopened":          true,
-	"synchronize":       true,
-	"ready_for_review":  true,
-	"edited":            false,
-	"closed":            false,
-	"labeled":           false,
-	"unlabeled":         false,
-	"assigned":          false,
-	"review_requested":  false,
+	"opened":             true,
+	"reopened":           true,
+	"synchronize":        true,
+	"ready_for_review":   true,
+	"edited":             false,
+	"closed":             false,
+	"labeled":            false,
+	"unlabeled":          false,
+	"assigned":           false,
+	"review_requested":   false,
 	"converted_to_draft": false,
 }
 
