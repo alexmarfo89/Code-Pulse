@@ -14,11 +14,12 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/gin-gonic/gin"
-
+	"github.com/alexmarfo89/Code-Pulse/gateway/internal/auth"
 	"github.com/alexmarfo89/Code-Pulse/gateway/internal/config"
-	"github.com/alexmarfo89/Code-Pulse/gateway/internal/metrics"
+	"github.com/alexmarfo89/Code-Pulse/gateway/internal/proxy"
 	"github.com/alexmarfo89/Code-Pulse/gateway/internal/redis"
+	"github.com/alexmarfo89/Code-Pulse/gateway/internal/store"
+	"github.com/alexmarfo89/Code-Pulse/gateway/internal/webhook"
 	"github.com/alexmarfo89/Code-Pulse/gateway/internal/ws"
 )
 
@@ -46,19 +47,47 @@ func run() error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
+	validator, err := webhook.NewValidator(cfg.GithubWebhookSecret)
+	if err != nil {
+		return err
+	}
+
+	jwtManager, err := auth.NewManager(cfg.JWTSecret, cfg.JWTIssuer, cfg.JWTTTL)
+	if err != nil {
+		return err
+	}
+
 	limiter, err := redis.NewRateLimiter(cfg.RedisURL, cfg.RateLimitRPS, cfg.RateLimitWindow)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = limiter.Close() }()
 
+	forwarder, err := proxy.New(cfg.OrchestratorURL)
+	if err != nil {
+		return err
+	}
+
+	users, err := store.NewUserStore(ctx, cfg.DatabaseURL)
+	if err != nil {
+		return err
+	}
+	defer users.Close()
+
 	hub := ws.NewHub(splitAndTrim(os.Getenv("WS_ALLOWED_ORIGINS")))
 	go hub.Run(ctx)
 	go hub.ConsumeSSE(ctx, strings.TrimRight(cfg.OrchestratorURL, "/")+"/api/stream")
 
 	srv := &http.Server{
-		Addr:              ":" + cfg.Port,
-		Handler:           newRouter(limiter, hub),
+		Addr: ":" + cfg.Port,
+		Handler: (&server{
+			validator: validator,
+			jwt:       jwtManager,
+			limiter:   limiter,
+			forwarder: forwarder,
+			hub:       hub,
+			users:     users,
+		}).router(),
 		ReadHeaderTimeout: 5 * time.Second,
 		// No WriteTimeout: /ws hijacks the connection for the life of the
 		// subscription, and a write deadline would sever it mid-stream.
@@ -68,7 +97,11 @@ func run() error {
 
 	serverErr := make(chan error, 1)
 	go func() {
-		slog.Info("gateway listening", "addr", srv.Addr, "orchestrator", cfg.OrchestratorURL)
+		slog.Info("gateway listening",
+			"addr", srv.Addr,
+			"orchestrator", cfg.OrchestratorURL,
+			"rate_limit_rps", cfg.RateLimitRPS,
+		)
 		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			serverErr <- err
 		}
@@ -86,49 +119,7 @@ func run() error {
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), cfg.ShutdownTimeout)
 	defer cancel()
 
-	if err := srv.Shutdown(shutdownCtx); err != nil {
-		return err
-	}
-	return nil
-}
-
-func newRouter(limiter *redis.RateLimiter, hub *ws.Hub) *gin.Engine {
-	gin.SetMode(gin.ReleaseMode)
-
-	router := gin.New()
-	router.Use(gin.Recovery(), metrics.Middleware())
-
-	router.GET("/health", healthHandler(limiter, hub))
-	router.GET("/metrics", metrics.Handler())
-
-	return router
-}
-
-// healthHandler reports liveness plus the state of every hard dependency.
-// Redis is hard: without it the limiter fails open and the gateway is
-// unprotected, so an operator needs to see that immediately.
-func healthHandler(limiter *redis.RateLimiter, hub *ws.Hub) gin.HandlerFunc {
-	return func(c *gin.Context) {
-		ctx, cancel := context.WithTimeout(c.Request.Context(), 2*time.Second)
-		defer cancel()
-
-		checks := gin.H{}
-		status := http.StatusOK
-
-		if err := limiter.Ping(ctx); err != nil {
-			checks["redis"] = "unavailable"
-			status = http.StatusServiceUnavailable
-		} else {
-			checks["redis"] = "ok"
-		}
-
-		c.JSON(status, gin.H{
-			"status":            map[bool]string{true: "ok", false: "degraded"}[status == http.StatusOK],
-			"service":           "gateway",
-			"checks":            checks,
-			"websocket_clients": hub.ClientCount(),
-		})
-	}
+	return srv.Shutdown(shutdownCtx)
 }
 
 func splitAndTrim(csv string) []string {
