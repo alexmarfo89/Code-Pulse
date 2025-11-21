@@ -41,6 +41,7 @@ public class StaticAnalyzer {
     private static final Logger log = LoggerFactory.getLogger(StaticAnalyzer.class);
 
     private static final String TOOL_PMD = "pmd";
+    private static final String TOOL_CHECKSTYLE = "checkstyle";
 
     /**
      * PMD exit codes: 0 clean, 4 violations found, 5 recoverable errors. All
@@ -96,7 +97,7 @@ public class StaticAnalyzer {
             if (written == 0) {
                 return StaticAnalysisReport.empty();
             }
-            return runPmd(sandbox, language);
+            return runPmd(sandbox, language).merge(runCheckstyle(sandbox, language));
         } finally {
             deleteRecursively(sandbox);
         }
@@ -165,6 +166,97 @@ public class StaticAnalyzer {
 
         List<StaticIssue> issues = parsePmdReport(Files.readString(report, StandardCharsets.UTF_8), sandbox);
         return new StaticAnalysisReport(issues, List.of(TOOL_PMD), false);
+    }
+
+    /**
+     * Runs Checkstyle 10 over the sandbox.
+     *
+     * <p>Checkstyle is Java-only, so other languages skip this stage rather
+     * than reporting it as a failure.
+     */
+    private StaticAnalysisReport runCheckstyle(Path sandbox, String language) throws IOException, InterruptedException {
+        if (!"java".equalsIgnoreCase(language)) {
+            return StaticAnalysisReport.empty();
+        }
+        if (!Files.isReadable(Path.of(config.checkstyleJar()))) {
+            log.warn("Checkstyle jar not found at {}, skipping", config.checkstyleJar());
+            return StaticAnalysisReport.failed();
+        }
+
+        Path report = sandbox.resolve("checkstyle-report.xml");
+        List<String> command = List.of(
+                javaExecutable(),
+                "-jar", config.checkstyleJar(),
+                "-c", config.checkstyleConfig(),
+                "-f", "xml",
+                "-o", report.toString(),
+                sandbox.toString());
+
+        ProcessRunner.Result result = ProcessRunner.run(command, sandbox, config.timeout());
+        if (result.timedOut()) {
+            log.warn("Checkstyle exceeded the {} budget and was killed", config.timeout());
+            return StaticAnalysisReport.failed();
+        }
+        // Checkstyle exits non-zero simply because it found violations, so the
+        // report file — not the exit code — decides whether the run was usable.
+        if (!Files.exists(report)) {
+            log.warn("Checkstyle produced no report (exit {}): {}", result.exitCode(), truncate(result.output()));
+            return StaticAnalysisReport.failed();
+        }
+
+        List<StaticIssue> issues = parseCheckstyleReport(Files.readString(report, StandardCharsets.UTF_8), sandbox);
+        return new StaticAnalysisReport(issues, List.of(TOOL_CHECKSTYLE), false);
+    }
+
+    /** Maps a Checkstyle XML report onto the unified issue model. */
+    List<StaticIssue> parseCheckstyleReport(String xml, Path sandbox) {
+        List<StaticIssue> issues = new ArrayList<>();
+        try {
+            Document document = XmlSupport.parse(xml);
+            NodeList fileNodes = document.getElementsByTagName("file");
+
+            for (int i = 0; i < fileNodes.getLength(); i++) {
+                Element fileElement = (Element) fileNodes.item(i);
+                String path = relativise(fileElement.getAttribute("name"), sandbox);
+
+                NodeList errors = fileElement.getElementsByTagName("error");
+                for (int j = 0; j < errors.getLength(); j++) {
+                    Element error = (Element) errors.item(j);
+                    issues.add(new StaticIssue(
+                            TOOL_CHECKSTYLE,
+                            ruleFromSource(error.getAttribute("source")),
+                            normaliseCheckstyleSeverity(error.getAttribute("severity")),
+                            path,
+                            parseInt(error.getAttribute("line"), 0),
+                            error.getAttribute("message")));
+                }
+            }
+        } catch (Exception e) {
+            log.warn("could not parse Checkstyle report: {}", e.toString());
+        }
+        return issues;
+    }
+
+    /** {@code com.puppycrawl.tools.checkstyle.checks.NeedBracesCheck} -> {@code NeedBraces}. */
+    static String ruleFromSource(String source) {
+        if (source == null || source.isBlank()) {
+            return "checkstyle";
+        }
+        String simple = source.substring(source.lastIndexOf('.') + 1);
+        return simple.endsWith("Check") ? simple.substring(0, simple.length() - "Check".length()) : simple;
+    }
+
+    static String normaliseCheckstyleSeverity(String severity) {
+        return switch (severity == null ? "" : severity.toLowerCase()) {
+            case "error" -> StaticIssue.SEVERITY_ERROR;
+            case "warning" -> StaticIssue.SEVERITY_WARNING;
+            default -> StaticIssue.SEVERITY_INFO;
+        };
+    }
+
+    /** Resolves the JVM running this service so Checkstyle uses the same runtime. */
+    private static String javaExecutable() {
+        return Path.of(System.getProperty("java.home"), "bin", "java").toString();
     }
 
     /** Maps a PMD XML report onto the unified issue model. */
