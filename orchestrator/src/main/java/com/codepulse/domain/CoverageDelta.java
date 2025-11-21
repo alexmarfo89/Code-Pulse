@@ -1,5 +1,7 @@
 package com.codepulse.domain;
 
+import java.util.List;
+
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 
 /**
@@ -20,20 +22,25 @@ public record CoverageDelta(
         double branchCoverageAfter,
         double branchCoverageDelta,
         int coveredLinesDelta,
-        int missedLinesDelta) {
+        int missedLinesDelta,
+        List<FileCoverageDelta> files) {
+
+    public CoverageDelta {
+        files = files == null ? List.of() : List.copyOf(files);
+    }
 
     private static final CoverageDelta UNAVAILABLE =
-            new CoverageDelta(false, 0, 0, 0, 0, 0, 0, 0, 0);
+            new CoverageDelta(false, 0, 0, 0, 0, 0, 0, 0, 0, List.of());
 
     /** No coverage reports were found for this pull request. */
     public static CoverageDelta unavailable() {
         return UNAVAILABLE;
     }
 
-    /**
-     * Builds a delta from the baseline and head coverage summaries.
-     */
-    public static CoverageDelta between(CoverageSummary before, CoverageSummary after) {
+    /** Builds a delta from the baseline and head coverage summaries. */
+    public static CoverageDelta between(
+            CoverageSummary before, CoverageSummary after, List<FileCoverageDelta> files) {
+
         return new CoverageDelta(
                 true,
                 before.lineRatio(),
@@ -43,7 +50,8 @@ public record CoverageDelta(
                 after.branchRatio(),
                 after.branchRatio() - before.branchRatio(),
                 after.coveredLines() - before.coveredLines(),
-                after.missedLines() - before.missedLines());
+                after.missedLines() - before.missedLines(),
+                files);
     }
 
     /** True when the pull request reduces line coverage. */
