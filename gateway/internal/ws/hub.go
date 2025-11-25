@@ -245,7 +245,7 @@ func (c *Client) writePump() {
 // ConsumeSSE maintains a single subscription to the orchestrator's SSE stream
 // and republishes every frame to the hub. It reconnects with exponential
 // backoff and full jitter until ctx is cancelled.
-func (h *Hub) ConsumeSSE(ctx context.Context, streamURL string) {
+func (h *Hub) ConsumeSSE(ctx context.Context, streamURL string, token func() (string, error)) {
 	const (
 		minBackoff = 500 * time.Millisecond
 		maxBackoff = 30 * time.Second
@@ -255,7 +255,7 @@ func (h *Hub) ConsumeSSE(ctx context.Context, streamURL string) {
 	client := &http.Client{Timeout: 0} // streaming: no overall deadline
 
 	for ctx.Err() == nil {
-		err := h.streamOnce(ctx, client, streamURL)
+		err := h.streamOnce(ctx, client, streamURL, token)
 		if ctx.Err() != nil {
 			return
 		}
@@ -281,13 +281,21 @@ func (h *Hub) ConsumeSSE(ctx context.Context, streamURL string) {
 	}
 }
 
-func (h *Hub) streamOnce(ctx context.Context, client *http.Client, streamURL string) error {
+func (h *Hub) streamOnce(ctx context.Context, client *http.Client, streamURL string, token func() (string, error)) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, streamURL, nil)
 	if err != nil {
 		return err
 	}
 	req.Header.Set("Accept", "text/event-stream")
 	req.Header.Set("Cache-Control", "no-cache")
+
+	// Minted fresh on every reconnect so a long-lived gateway never presents
+	// an expired token after an orchestrator restart.
+	bearer, err := token()
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Authorization", "Bearer "+bearer)
 
 	resp, err := client.Do(req)
 	if err != nil {

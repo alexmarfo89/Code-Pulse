@@ -63,7 +63,11 @@ func run() error {
 	}
 	defer func() { _ = limiter.Close() }()
 
-	forwarder, err := proxy.New(cfg.OrchestratorURL)
+	// The gateway authenticates to the orchestrator as itself, using the same
+	// shared secret it signs user tokens with.
+	serviceToken := jwtManager.ServiceTokenProvider("codepulse-gateway", "gateway@codepulse.internal")
+
+	forwarder, err := proxy.New(cfg.OrchestratorURL, serviceToken)
 	if err != nil {
 		return err
 	}
@@ -76,7 +80,7 @@ func run() error {
 
 	hub := ws.NewHub(splitAndTrim(os.Getenv("WS_ALLOWED_ORIGINS")))
 	go hub.Run(ctx)
-	go hub.ConsumeSSE(ctx, strings.TrimRight(cfg.OrchestratorURL, "/")+"/api/stream")
+	go hub.ConsumeSSE(ctx, strings.TrimRight(cfg.OrchestratorURL, "/")+"/api/stream", serviceToken)
 
 	srv := &http.Server{
 		Addr: ":" + cfg.Port,

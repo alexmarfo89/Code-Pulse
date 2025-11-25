@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -96,6 +97,37 @@ func (m *Manager) Validate(raw string) (*Claims, error) {
 		return nil, ErrInvalidToken
 	}
 	return claims, nil
+}
+
+// ServiceTokenProvider returns a function that hands out a token identifying
+// the gateway itself, for its own calls to the orchestrator.
+//
+// The token is cached and re-minted at half its lifetime. Signing per request
+// would be correct but wasteful at the throughput this path carries, and
+// re-minting early means a call never races an expiry.
+func (m *Manager) ServiceTokenProvider(subject, email string) func() (string, error) {
+	var (
+		mu      sync.Mutex
+		cached  string
+		refresh time.Time
+	)
+
+	return func() (string, error) {
+		mu.Lock()
+		defer mu.Unlock()
+
+		if cached != "" && time.Now().Before(refresh) {
+			return cached, nil
+		}
+
+		token, err := m.Issue(subject, email)
+		if err != nil {
+			return "", err
+		}
+		cached = token
+		refresh = time.Now().Add(m.ttl / 2)
+		return cached, nil
+	}
 }
 
 // Middleware rejects requests that do not carry a valid token and publishes

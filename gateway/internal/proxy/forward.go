@@ -19,15 +19,20 @@ import (
 // RequestIDHeader ties a gateway delivery to the orchestrator's pipeline logs.
 const RequestIDHeader = "X-CodePulse-Request-Id"
 
+// TokenSource supplies the bearer token the gateway presents to the
+// orchestrator.
+type TokenSource func() (string, error)
+
 // Forwarder proxies requests to the orchestrator over a tuned, pooled
 // transport.
 type Forwarder struct {
 	target *url.URL
 	proxy  *httputil.ReverseProxy
+	token  TokenSource
 }
 
 // New builds a Forwarder for the orchestrator base URL.
-func New(rawTarget string) (*Forwarder, error) {
+func New(rawTarget string, token TokenSource) (*Forwarder, error) {
 	target, err := url.Parse(rawTarget)
 	if err != nil {
 		return nil, fmt.Errorf("proxy: parse orchestrator url: %w", err)
@@ -64,7 +69,11 @@ func New(rawTarget string) (*Forwarder, error) {
 		FlushInterval: -1,
 	}
 
-	return &Forwarder{target: target, proxy: rp}, nil
+	if token == nil {
+		return nil, fmt.Errorf("proxy: a token source is required to authenticate to the orchestrator")
+	}
+
+	return &Forwarder{target: target, proxy: rp, token: token}, nil
 }
 
 // Target returns the configured orchestrator base URL.
@@ -92,6 +101,17 @@ func (f *Forwarder) ForwardJSON(c *gin.Context, path string, payload any) {
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Del("Content-Length")
 	req.Header.Del(SignatureHeaderToStrip)
+
+	// The orchestrator authenticates every /api call. The inbound webhook was
+	// authenticated by HMAC, not by a JWT, so the gateway presents its own
+	// service token rather than forwarding a caller credential.
+	token, err := f.token()
+	if err != nil {
+		slog.Error("could not mint orchestrator service token", "error", err)
+		c.AbortWithStatusJSON(http.StatusInternalServerError, gin.H{"error": "internal error"})
+		return
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
 
 	if req.Header.Get(RequestIDHeader) == "" {
 		req.Header.Set(RequestIDHeader, requestID(c))
