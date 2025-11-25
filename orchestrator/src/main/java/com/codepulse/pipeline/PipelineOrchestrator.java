@@ -13,6 +13,7 @@ import com.codepulse.domain.PrEvent;
 import com.codepulse.domain.PrEventRequest;
 import com.codepulse.domain.StageTrace;
 import com.codepulse.domain.StaticAnalysisReport;
+import com.codepulse.metrics.PipelineMetrics;
 import com.codepulse.ml.MlServiceClient;
 import com.codepulse.sse.AnalysisStream;
 
@@ -52,6 +53,7 @@ public class PipelineOrchestrator {
     private final PrEventRepository prEventRepository;
     private final AnalysisRepository analysisRepository;
     private final AnalysisStream analysisStream;
+    private final PipelineMetrics metrics;
 
     public PipelineOrchestrator(
             MlServiceClient mlClient,
@@ -59,13 +61,15 @@ public class PipelineOrchestrator {
             CoverageDiffer coverageDiffer,
             PrEventRepository prEventRepository,
             AnalysisRepository analysisRepository,
-            AnalysisStream analysisStream) {
+            AnalysisStream analysisStream,
+            PipelineMetrics metrics) {
         this.mlClient = mlClient;
         this.staticAnalyzer = staticAnalyzer;
         this.coverageDiffer = coverageDiffer;
         this.prEventRepository = prEventRepository;
         this.analysisRepository = analysisRepository;
         this.analysisStream = analysisStream;
+        this.metrics = metrics;
     }
 
     /** Records the delivery, analyses it and publishes the resulting frame. */
@@ -77,6 +81,7 @@ public class PipelineOrchestrator {
                         .flatMap(this::persist)
                         .map(result -> AnalysisFrame.of(event, result, elapsedMs(startedAt))))
                 .doOnNext(frame -> {
+                    metrics.record(frame.pipelineMs(), frame.bugRiskScore(), frame.stages());
                     analysisStream.emit(frame);
                     log.info("pipeline complete pr={} repo={} bugRisk={} issues={} in {}ms",
                             frame.githubPrId(), frame.repo(),
