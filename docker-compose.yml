@@ -45,6 +45,35 @@ services:
     logging: *default-logging
     networks: [codepulse]
 
+  orchestrator:
+    build:
+      # Root context: the service also needs infra/postgres/migrations.
+      context: .
+      dockerfile: orchestrator/Dockerfile
+    image: ghcr.io/alexmarfo89/codepulse-orchestrator:${CODEPULSE_VERSION:-dev}
+    container_name: codepulse-orchestrator
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      SERVER_PORT: "8080"
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_NAME: ${DB_NAME:-codepulse}
+      DB_USER: ${DB_USER:-codepulse}
+      DB_PASSWORD: ${DB_PASSWORD:-codepulse}
+      JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env}
+      JWT_ISSUER: ${JWT_ISSUER:-codepulse-gateway}
+      ML_SERVICE_URL: http://ml-service:8000
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+    ports:
+      - "8080:8080"
+    volumes:
+      - coverage-reports:/var/lib/codepulse/coverage
+    logging: *default-logging
+    networks: [codepulse]
+
   gateway:
     build:
       context: ./gateway
@@ -115,6 +144,7 @@ volumes:
   redis-data:
   prometheus-data:
   grafana-data:
+  coverage-reports:
 
 networks:
   codepulse:

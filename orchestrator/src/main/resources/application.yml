@@ -76,7 +76,7 @@ codepulse:
     timeout: 2500ms
     pmd-binary: ${PMD_BINARY:/opt/pmd/bin/pmd}
     checkstyle-jar: ${CHECKSTYLE_JAR:/opt/checkstyle/checkstyle-all.jar}
-    checkstyle-config: ${CHECKSTYLE_CONFIG:/opt/checkstyle/sun_checks.xml}
+    checkstyle-config: ${CHECKSTYLE_CONFIG:/opt/checkstyle/pr-checks.xml}
     workdir: ${STATIC_ANALYSIS_WORKDIR:${java.io.tmpdir}/codepulse-static}
 
   coverage:

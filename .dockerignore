@@ -1,0 +1,13 @@
+.git
+.github
+**/node_modules
+**/.next
+**/target
+**/__pycache__
+**/.venv
+**/.pytest_cache
+**/htmlcov
+**/coverage
+*.md
+!README.md
+.env

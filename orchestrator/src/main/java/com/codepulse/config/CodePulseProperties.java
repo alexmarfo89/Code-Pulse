@@ -48,7 +48,7 @@ public record CodePulseProperties(
             @DefaultValue("2500ms") Duration timeout,
             @DefaultValue("/opt/pmd/bin/pmd") String pmdBinary,
             @DefaultValue("/opt/checkstyle/checkstyle-all.jar") String checkstyleJar,
-            @DefaultValue("/opt/checkstyle/sun_checks.xml") String checkstyleConfig,
+            @DefaultValue("/opt/checkstyle/pr-checks.xml") String checkstyleConfig,
             @DefaultValue("${java.io.tmpdir}/codepulse-static") String workdir) {
     }
 
