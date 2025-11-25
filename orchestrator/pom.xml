@@ -139,7 +139,13 @@
         <groupId>org.apache.maven.plugins</groupId>
         <artifactId>maven-surefire-plugin</artifactId>
         <configuration>
-          <argLine>@{argLine} -XX:+EnableDynamicAgentLoading</argLine>
+          <!--
+            EnableDynamicAgentLoading silences the JDK 21+ warning about
+            Mockito attaching its agent at runtime. The Byte Buddy flag lets
+            the same suite run on JDKs newer than the 21 we target, so a
+            developer on a newer toolchain is not blocked.
+          -->
+          <argLine>@{argLine} -XX:+EnableDynamicAgentLoading -Dnet.bytebuddy.experimental=true</argLine>
         </configuration>
       </plugin>
 

@@ -5,11 +5,14 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 
 import javax.xml.XMLConstants;
+import javax.xml.parsers.DocumentBuilder;
 import javax.xml.parsers.DocumentBuilderFactory;
 import javax.xml.parsers.ParserConfigurationException;
 
 import org.w3c.dom.Document;
+import org.xml.sax.ErrorHandler;
 import org.xml.sax.SAXException;
+import org.xml.sax.SAXParseException;
 
 /** Shared, hardened XML parsing for analyser reports. */
 final class XmlSupport {
@@ -36,7 +39,29 @@ final class XmlSupport {
         factory.setExpandEntityReferences(false);
         factory.setNamespaceAware(false);
 
-        return factory.newDocumentBuilder()
-                .parse(new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8)));
+        DocumentBuilder builder = factory.newDocumentBuilder();
+        // Callers already handle malformed reports; without this the default
+        // handler also dumps the parse error straight to stderr, which reads
+        // like an unhandled crash in the service logs.
+        builder.setErrorHandler(SILENT);
+
+        return builder.parse(new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8)));
     }
+
+    private static final ErrorHandler SILENT = new ErrorHandler() {
+        @Override
+        public void warning(SAXParseException exception) {
+            // Ignored: reported through the caller's return value.
+        }
+
+        @Override
+        public void error(SAXParseException exception) throws SAXException {
+            throw exception;
+        }
+
+        @Override
+        public void fatalError(SAXParseException exception) throws SAXException {
+            throw exception;
+        }
+    };
 }
