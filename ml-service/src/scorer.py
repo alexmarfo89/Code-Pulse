@@ -327,6 +327,36 @@ def score_diff(diff_text: str, language: str = "unknown") -> tuple[float, float,
     return risk, complexity, _dedupe(features.issues)
 
 
+# Ceiling on how far historical neighbours can move the score. The structural
+# model is the primary signal; neighbours are a prior, not an override.
+_NEIGHBOUR_WEIGHT = 0.25
+
+# Neighbour count at which the prior carries its full weight.
+_NEIGHBOUR_CONFIDENCE = 5
+
+
+def blend_neighbour_prior(
+    model_risk: float, neighbour_risk: float | None, neighbour_count: int = 0
+) -> float:
+    """Folds the observed risk of similar past pull requests into the score.
+
+    This is where the CodeBERT embedding earns its place: two diffs that touch
+    the same subsystem in the same way land close together in vector space, so
+    the risk previously recorded for those changes is evidence about this one.
+
+    The prior's weight scales with how many neighbours were found, so a single
+    loosely-related match barely moves the number while a dense cluster of
+    similar changes moves it meaningfully.
+    """
+    if neighbour_risk is None or neighbour_count <= 0:
+        return _clamp(model_risk)
+
+    confidence = min(1.0, neighbour_count / _NEIGHBOUR_CONFIDENCE)
+    weight = _NEIGHBOUR_WEIGHT * confidence
+
+    return _clamp((1.0 - weight) * model_risk + weight * neighbour_risk)
+
+
 def _dedupe(issues: list[Issue]) -> list[Issue]:
     """Collapses repeats of the same rule on the same line."""
     seen: set[tuple[str, str, int]] = set()
