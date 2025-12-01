@@ -12,6 +12,7 @@ from starlette.concurrency import run_in_threadpool
 
 from . import __version__
 from .config import Settings, get_settings
+from .embeddings import EmbeddingStore
 from .hf_client import HuggingFaceClient
 from .models import ScoredResult, ScoreRequest
 from .scorer import blend_neighbour_prior, score_diff
@@ -35,11 +36,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         app.state.settings = settings
         app.state.hf_client = _build_hf_client(settings)
+        app.state.store = EmbeddingStore(settings)
         try:
             yield
         finally:
             if app.state.hf_client is not None:
                 app.state.hf_client.close()
+            app.state.store.close()
 
     app = FastAPI(
         title="CodePulse ML Service",
@@ -54,7 +57,20 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         risk, complexity, issues = score_diff(request.diff_text, request.language)
 
         embedding = await _embed(app, request.diff_text)
-        risk = blend_neighbour_prior(risk, *_neighbour_prior(embedding))
+        store: EmbeddingStore = app.state.store
+
+        stored = False
+        if embedding is not None:
+            # Look up neighbours before writing, so this pull request's own
+            # embedding cannot be returned as its own nearest neighbour.
+            neighbour_risk, neighbour_count = await run_in_threadpool(
+                store.neighbour_risk, embedding, request.pr_id
+            )
+            risk = blend_neighbour_prior(risk, neighbour_risk, neighbour_count)
+
+            stored = await run_in_threadpool(
+                store.upsert, request.pr_id, embedding, risk, complexity
+            )
 
         logger.info(
             "scored pr=%s language=%s bug_risk=%.3f complexity=%.3f issues=%d embedded=%s",
@@ -63,7 +79,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             risk,
             complexity,
             len(issues),
-            embedding is not None,
+            stored,
         )
 
         return ScoredResult(
@@ -71,18 +87,28 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             bug_risk_score=risk,
             complexity_score=complexity,
             issues=issues,
-            embedding_stored=False,
+            embedding_stored=stored,
         )
 
     @app.get("/health")
     async def health() -> JSONResponse:
-        """Liveness probe."""
+        """Readiness probe.
+
+        Reports degraded rather than unhealthy when Postgres is unreachable:
+        scoring still works without it, only similarity search is lost.
+        """
+        store: EmbeddingStore | None = getattr(app.state, "store", None)
+        database_ok = bool(store and await run_in_threadpool(store.ping))
+
         return JSONResponse(
             {
-                "status": "ok",
+                "status": "ok" if database_ok else "degraded",
                 "service": "ml-service",
                 "version": __version__,
-                "embeddings": getattr(app.state, "hf_client", None) is not None,
+                "checks": {
+                    "postgres": "ok" if database_ok else "unavailable",
+                    "embeddings": "enabled" if getattr(app.state, "hf_client", None) else "disabled",
+                },
             }
         )
 
@@ -116,17 +142,6 @@ async def _embed(app: FastAPI, diff_text: str) -> list[float] | None:
     if client is None:
         return None
     return await run_in_threadpool(client.embed, diff_text)
-
-
-def _neighbour_prior(embedding: list[float] | None) -> tuple[float | None, int]:
-    """Historical risk of similar pull requests.
-
-    Wired to pgvector in :mod:`src.embeddings`; without an embedding there is
-    nothing to search with.
-    """
-    if embedding is None:
-        return None, 0
-    return None, 0
 
 
 app = create_app()
