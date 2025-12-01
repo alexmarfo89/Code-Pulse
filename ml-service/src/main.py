@@ -6,11 +6,11 @@ import logging
 from contextlib import asynccontextmanager
 from typing import AsyncIterator
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Response
 from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 
-from . import __version__
+from . import __version__, metrics
 from .config import Settings, get_settings
 from .embeddings import EmbeddingStore
 from .hf_client import HuggingFaceClient
@@ -54,6 +54,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.post("/score", response_model=ScoredResult)
     async def score(request: ScoreRequest) -> ScoredResult:
         """Scores a pull-request diff."""
+        # Timed with an explicit context manager rather than the decorator so
+        # FastAPI still sees the handler's real signature when building the
+        # request model.
+        with metrics.SCORE_DURATION.time():
+            return await _score(app, request)
+
+    async def _score(app: FastAPI, request: ScoreRequest) -> ScoredResult:
+        metrics.DIFF_SIZE.observe(len(request.diff_text))
+
         risk, complexity, issues = score_diff(request.diff_text, request.language)
 
         embedding = await _embed(app, request.diff_text)
@@ -66,11 +75,20 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             neighbour_risk, neighbour_count = await run_in_threadpool(
                 store.neighbour_risk, embedding, request.pr_id
             )
+            if neighbour_count:
+                metrics.NEIGHBOUR_HITS.inc()
             risk = blend_neighbour_prior(risk, neighbour_risk, neighbour_count)
 
             stored = await run_in_threadpool(
                 store.upsert, request.pr_id, embedding, risk, complexity
             )
+            if stored:
+                metrics.EMBEDDINGS_STORED.inc()
+            else:
+                metrics.EMBEDDING_FAILURES.labels(stage="store").inc()
+
+        metrics.BUG_RISK.observe(risk)
+        metrics.SCORE_REQUESTS.labels(outcome="ok" if stored else "degraded").inc()
 
         logger.info(
             "scored pr=%s language=%s bug_risk=%.3f complexity=%.3f issues=%d embedded=%s",
@@ -112,6 +130,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             }
         )
 
+    @app.get("/metrics")
+    async def prometheus_metrics() -> Response:
+        """Prometheus exposition endpoint."""
+        payload, content_type = metrics.render()
+        return Response(content=payload, media_type=content_type)
+
     return app
 
 
@@ -141,7 +165,13 @@ async def _embed(app: FastAPI, diff_text: str) -> list[float] | None:
     client = getattr(app.state, "hf_client", None)
     if client is None:
         return None
-    return await run_in_threadpool(client.embed, diff_text)
+
+    with metrics.EMBEDDING_DURATION.time():
+        embedding = await run_in_threadpool(client.embed, diff_text)
+
+    if embedding is None:
+        metrics.EMBEDDING_FAILURES.labels(stage="inference").inc()
+    return embedding
 
 
 app = create_app()
