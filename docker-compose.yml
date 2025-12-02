@@ -45,6 +45,29 @@ services:
     logging: *default-logging
     networks: [codepulse]
 
+  ml-service:
+    build:
+      context: ./ml-service
+    image: ghcr.io/alexmarfo89/codepulse-ml-service:${CODEPULSE_VERSION:-dev}
+    container_name: codepulse-ml-service
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_NAME: ${DB_NAME:-codepulse}
+      DB_USER: ${DB_USER:-codepulse}
+      DB_PASSWORD: ${DB_PASSWORD:-codepulse}
+      HF_TOKEN: ${HF_TOKEN:-}
+      HF_INFERENCE_URL: ${HF_INFERENCE_URL:-https://api-inference.huggingface.co/models/microsoft/codebert-base}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+    ports:
+      - "8000:8000"
+    logging: *default-logging
+    networks: [codepulse]
+
   orchestrator:
     build:
       # Root context: the service also needs infra/postgres/migrations.
@@ -56,6 +79,8 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      ml-service:
+        condition: service_started
     environment:
       SERVER_PORT: "8080"
       DB_HOST: postgres
