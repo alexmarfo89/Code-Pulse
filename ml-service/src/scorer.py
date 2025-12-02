@@ -244,6 +244,10 @@ def extract_features(diff_text: str, language: str = "unknown") -> DiffFeatures:
         current_run += 1
         features.longest_run = max(features.longest_run, current_run)
 
+        # Detectors run on comments too: TODO markers, conflict markers and
+        # commented-out credentials all live there.
+        features.issues.extend(_detect(line, language))
+
         if _COMMENT_PREFIX.match(line.text):
             features.comment_lines += 1
             continue
@@ -251,8 +255,6 @@ def extract_features(diff_text: str, language: str = "unknown") -> DiffFeatures:
         features.code_lines += 1
         features.control_tokens += len(_CONTROL_TOKENS.findall(stripped))
         features.max_nesting = max(features.max_nesting, _indent_depth(line.text))
-
-        features.issues.extend(_detect(line, language))
 
     return features
 
