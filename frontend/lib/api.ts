@@ -75,7 +75,15 @@ export interface AnalysisFrame extends AnalysisDetail {
 export interface AnalysisStats {
   analysed_total: number;
   average_bug_risk: number;
+  average_coverage_delta: number;
   sample_size: number;
+}
+
+/** One point on the trend chart. Coverage is null when no report was compared. */
+export interface TrendPoint {
+  at: string;
+  bugRiskScore: number;
+  lineCoverageDelta: number | null;
 }
 
 export class ApiError extends Error {
@@ -118,6 +126,11 @@ export function getAnalysis(prId: string, signal?: AbortSignal): Promise<Analysi
 
 export function getStats(signal?: AbortSignal): Promise<AnalysisStats> {
   return request<AnalysisStats>("/api/analysis/stats", signal);
+}
+
+/** Oldest first, ready to plot left to right. */
+export function getTrend(limit = 50, signal?: AbortSignal): Promise<TrendPoint[]> {
+  return request<TrendPoint[]>(`/api/analysis/trend?limit=${limit}`, signal);
 }
 
 async function request<T>(path: string, signal?: AbortSignal): Promise<T> {
