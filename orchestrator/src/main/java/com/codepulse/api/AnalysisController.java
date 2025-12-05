@@ -1,9 +1,15 @@
 package com.codepulse.api;
 
+import java.sql.Timestamp;
+import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 import com.codepulse.db.AnalysisRepository;
 import com.codepulse.db.PrEventRepository;
@@ -11,6 +17,7 @@ import com.codepulse.domain.AnalysisDetail;
 import com.codepulse.domain.AnalysisResult;
 import com.codepulse.domain.AnalysisSummary;
 import com.codepulse.domain.PrEvent;
+import com.codepulse.domain.TrendPoint;
 
 import org.springframework.data.domain.PageRequest;
 import org.springframework.http.HttpStatus;
@@ -69,7 +76,49 @@ public class AnalysisController {
         return blocking(() -> Map.of(
                 "analysed_total", analysisRepository.count(),
                 "average_bug_risk", analysisRepository.averageBugRisk(RISK_SAMPLE_SIZE),
+                "average_coverage_delta", analysisRepository.averageCoverageDelta(RISK_SAMPLE_SIZE),
                 "sample_size", RISK_SAMPLE_SIZE));
+    }
+
+    /** Risk and coverage series for the dashboard trend chart, oldest first. */
+    @GetMapping(value = "/trend", produces = MediaType.APPLICATION_JSON_VALUE)
+    public Mono<List<TrendPoint>> trend(@RequestParam(defaultValue = "50") int limit) {
+        int capped = Math.clamp(limit, 1, MAX_PAGE_SIZE);
+        return blocking(() -> {
+            List<TrendPoint> points = analysisRepository.recentTrend(capped).stream()
+                    .map(AnalysisController::toTrendPoint)
+                    .collect(Collectors.toCollection(ArrayList::new));
+            // The query returns newest first for the LIMIT; charts read left
+            // to right in time order.
+            Collections.reverse(points);
+            return List.copyOf(points);
+        });
+    }
+
+    private static TrendPoint toTrendPoint(Object[] row) {
+        double risk = ((Number) row[1]).doubleValue();
+        Double coverage = row[2] == null ? null : ((Number) row[2]).doubleValue();
+        return new TrendPoint(toInstant(row[0]), risk, coverage);
+    }
+
+    /**
+     * Normalises the driver's timestamp type.
+     *
+     * <p>Which of these a native query yields for a {@code timestamptz} depends
+     * on the Hibernate and driver versions, so all three are handled rather
+     * than betting on one.
+     */
+    private static Instant toInstant(Object value) {
+        if (value instanceof Instant instant) {
+            return instant;
+        }
+        if (value instanceof OffsetDateTime offset) {
+            return offset.toInstant();
+        }
+        if (value instanceof Timestamp timestamp) {
+            return timestamp.toInstant();
+        }
+        throw new IllegalStateException("unsupported timestamp type " + value.getClass());
     }
 
     private Optional<AnalysisDetail> resolve(String prId) {

@@ -38,6 +38,37 @@ public interface AnalysisRepository extends JpaRepository<AnalysisResult, UUID>,
             """)
     List<AnalysisSummary> findRecent(Pageable pageable);
 
+    /**
+     * Risk and coverage series for the dashboard trend chart, newest first.
+     *
+     * <p>Native because the coverage delta lives inside a JSONB column, which
+     * JPQL cannot reach. Columns come back as {@code [Instant, Double, Double]}
+     * and are mapped by the controller.
+     */
+    @Query(value = """
+            select a.created_at,
+                   a.bug_risk_score,
+                   case when a.coverage_delta->>'available' = 'true'
+                        then (a.coverage_delta->>'lineCoverageDelta')::float
+                        else null end as line_coverage_delta
+            from analysis_results a
+            order by a.created_at desc
+            limit :sampleSize
+            """, nativeQuery = true)
+    List<Object[]> recentTrend(@Param("sampleSize") int sampleSize);
+
+    /** Mean line-coverage delta across recent analyses that reported coverage. */
+    @Query(value = """
+            select coalesce(avg((coverage_delta->>'lineCoverageDelta')::float), 0)
+            from (
+                select coverage_delta from analysis_results
+                where coverage_delta->>'available' = 'true'
+                order by created_at desc
+                limit :sampleSize
+            ) recent
+            """, nativeQuery = true)
+    double averageCoverageDelta(@Param("sampleSize") int sampleSize);
+
     /** Mean bug-risk across the most recent analyses, for the header gauge. */
     @Query(value = """
             select coalesce(avg(bug_risk_score), 0)
