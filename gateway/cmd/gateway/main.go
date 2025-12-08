@@ -78,19 +78,24 @@ func run() error {
 	}
 	defer users.Close()
 
-	hub := ws.NewHub(splitAndTrim(os.Getenv("WS_ALLOWED_ORIGINS")))
+	// One list governs both the WebSocket upgrade check and CORS: they are
+	// the same trust decision about which dashboard origins may talk to us.
+	allowedOrigins := splitAndTrim(os.Getenv("WS_ALLOWED_ORIGINS"))
+
+	hub := ws.NewHub(allowedOrigins)
 	go hub.Run(ctx)
 	go hub.ConsumeSSE(ctx, strings.TrimRight(cfg.OrchestratorURL, "/")+"/api/stream", serviceToken)
 
 	srv := &http.Server{
 		Addr: ":" + cfg.Port,
 		Handler: (&server{
-			validator: validator,
-			jwt:       jwtManager,
-			limiter:   limiter,
-			forwarder: forwarder,
-			hub:       hub,
-			users:     users,
+			validator:      validator,
+			jwt:            jwtManager,
+			limiter:        limiter,
+			forwarder:      forwarder,
+			hub:            hub,
+			users:          users,
+			allowedOrigins: allowedOrigins,
 		}).router(),
 		ReadHeaderTimeout: 5 * time.Second,
 		// No WriteTimeout: /ws hijacks the connection for the life of the

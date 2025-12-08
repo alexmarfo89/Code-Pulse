@@ -11,6 +11,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/alexmarfo89/Code-Pulse/gateway/internal/auth"
+	"github.com/alexmarfo89/Code-Pulse/gateway/internal/httpx"
 	"github.com/alexmarfo89/Code-Pulse/gateway/internal/metrics"
 	"github.com/alexmarfo89/Code-Pulse/gateway/internal/proxy"
 	"github.com/alexmarfo89/Code-Pulse/gateway/internal/redis"
@@ -28,19 +29,20 @@ const contextPayload = "codepulse.pr_event"
 const maxWebhookBytes = 8 << 20 // 8 MiB
 
 type server struct {
-	validator *webhook.Validator
-	jwt       *auth.Manager
-	limiter   *redis.RateLimiter
-	forwarder *proxy.Forwarder
-	hub       *ws.Hub
-	users     *store.UserStore
+	validator      *webhook.Validator
+	jwt            *auth.Manager
+	limiter        *redis.RateLimiter
+	forwarder      *proxy.Forwarder
+	hub            *ws.Hub
+	users          *store.UserStore
+	allowedOrigins []string
 }
 
 func (s *server) router() *gin.Engine {
 	gin.SetMode(gin.ReleaseMode)
 
 	router := gin.New()
-	router.Use(gin.Recovery(), metrics.Middleware())
+	router.Use(gin.Recovery(), metrics.Middleware(), httpx.CORS(s.allowedOrigins))
 
 	router.GET("/health", s.handleHealth)
 	router.GET("/metrics", metrics.Handler())
@@ -60,7 +62,16 @@ func (s *server) router() *gin.Engine {
 
 	router.GET("/ws", s.jwt.Middleware(), s.handleWebSocket)
 
+	// Read-only passthrough for the dashboard. Only GET is exposed: the sole
+	// way to create work is a signed webhook, and forwarding arbitrary
+	// methods would hand a logged-in user the ingest API.
+	router.GET("/api/*path", s.jwt.Middleware(), s.limiter.Middleware(readBucket), s.handleAPIRead)
+
 	return router
+}
+
+func (s *server) handleAPIRead(c *gin.Context) {
+	s.forwarder.ForwardRead(c)
 }
 
 // verifySignature authenticates the delivery, then normalises it so the
@@ -232,4 +243,13 @@ func webhookBucket(c *gin.Context) string {
 // loginBucket meters credential stuffing by source address.
 func loginBucket(c *gin.Context) string {
 	return "login:" + c.ClientIP()
+}
+
+// readBucket meters dashboard reads per authenticated user, so one runaway
+// browser tab cannot exhaust the orchestrator's connection pool.
+func readBucket(c *gin.Context) string {
+	if claims, ok := auth.ClaimsFrom(c); ok {
+		return "read:" + claims.Subject
+	}
+	return "read:" + c.ClientIP()
 }

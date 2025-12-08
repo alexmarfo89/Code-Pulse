@@ -120,6 +120,39 @@ func (f *Forwarder) ForwardJSON(c *gin.Context, path string, payload any) {
 	f.proxy.ServeHTTP(c.Writer, req)
 }
 
+// ForwardRead proxies an already-authenticated read straight through to the
+// orchestrator.
+//
+// The caller's own token is replaced by the gateway's service token: the user
+// was authenticated at the edge, and the orchestrator only ever trusts one
+// identity. That keeps the orchestrator from having to reason about which
+// callers exist.
+func (f *Forwarder) ForwardRead(c *gin.Context) {
+	req := c.Request.Clone(c.Request.Context())
+	req.Body = http.NoBody
+	req.ContentLength = 0
+
+	// Never forward a credential the browser supplied, in either carrier.
+	req.Header.Del("Cookie")
+	query := req.URL.Query()
+	query.Del("access_token")
+	req.URL.RawQuery = query.Encode()
+
+	token, err := f.token()
+	if err != nil {
+		slog.Error("could not mint orchestrator service token", "error", err)
+		c.AbortWithStatusJSON(http.StatusInternalServerError, gin.H{"error": "internal error"})
+		return
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+
+	if req.Header.Get(RequestIDHeader) == "" {
+		req.Header.Set(RequestIDHeader, requestID(c))
+	}
+
+	f.proxy.ServeHTTP(c.Writer, req)
+}
+
 // SignatureHeaderToStrip is removed before forwarding: the gateway has already
 // verified it and the orchestrator has no shared secret to re-check it with,
 // so passing it on would only widen the blast radius of a leak.
