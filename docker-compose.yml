@@ -65,9 +65,24 @@ services:
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
     ports:
       - "8000:8000"
+    healthcheck:
+      # Uses the interpreter that is already there rather than adding curl to
+      # the runtime image for the sake of one probe.
+      test:
+        - CMD
+        - python
+        - -c
+        - import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3).status == 200 else 1)
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
     logging: *default-logging
     networks: [codepulse]
 
+  # The orchestrator and gateway report health through the HEALTHCHECK baked
+  # into their images, which is what the service_healthy conditions below wait
+  # on; their start periods are tuned there alongside the runtime.
   orchestrator:
     build:
       # Root context: the service also needs infra/postgres/migrations.
@@ -80,7 +95,7 @@ services:
       postgres:
         condition: service_healthy
       ml-service:
-        condition: service_started
+        condition: service_healthy
     environment:
       SERVER_PORT: "8080"
       DB_HOST: postgres
@@ -110,6 +125,10 @@ services:
     depends_on:
       redis:
         condition: service_healthy
+      postgres:
+        condition: service_healthy
+      orchestrator:
+        condition: service_healthy
     environment:
       GATEWAY_PORT: "8081"
       GITHUB_WEBHOOK_SECRET: ${GITHUB_WEBHOOK_SECRET:?set GITHUB_WEBHOOK_SECRET in .env}
@@ -125,6 +144,25 @@ services:
       LOG_LEVEL: ${LOG_LEVEL:-info}
     ports:
       - "8081:8081"
+    logging: *default-logging
+    networks: [codepulse]
+
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        # Baked in at build time: Next.js inlines NEXT_PUBLIC_* into the client
+        # bundle, so these cannot be changed by restarting the container.
+        NEXT_PUBLIC_GATEWAY_URL: ${NEXT_PUBLIC_GATEWAY_URL:-http://localhost:8081}
+        NEXT_PUBLIC_PROMETHEUS_URL: ${NEXT_PUBLIC_PROMETHEUS_URL:-http://localhost:9090}
+    image: ghcr.io/alexmarfo89/codepulse-frontend:${CODEPULSE_VERSION:-dev}
+    container_name: codepulse-frontend
+    restart: unless-stopped
+    depends_on:
+      gateway:
+        condition: service_healthy
+    ports:
+      - "${FRONTEND_PORT:-3000}:3000"
     logging: *default-logging
     networks: [codepulse]
 
