@@ -1,0 +1,30 @@
+CodePulse {{ .Chart.AppVersion }} is deployed as {{ .Release.Name }}.
+
+{{ if .Values.ingress.enabled -}}
+Dashboard:  http{{ if .Values.ingress.tls.enabled }}s{{ end }}://{{ .Values.ingress.host }}
+Webhook:    http{{ if .Values.ingress.tls.enabled }}s{{ end }}://{{ .Values.ingress.host }}/webhook/github
+
+Point your GitHub webhook at the URL above, with content type application/json
+and the same secret you set in secrets.githubWebhookSecret.
+{{- else -}}
+No ingress is enabled. Reach the dashboard with:
+
+  kubectl --namespace {{ .Release.Namespace }} port-forward svc/{{ include "codepulse.fullname" . }}-frontend {{ .Values.frontend.service.port }}
+{{- end }}
+
+Watch the rollout:
+
+  kubectl --namespace {{ .Release.Namespace }} rollout status deploy/{{ include "codepulse.fullname" . }}-orchestrator
+
+{{ if not .Values.secrets.existingSecret -}}
+WARNING: secrets were passed through values and are stored in the release
+manifest. For anything beyond a test cluster, create the Secret separately and
+set secrets.existingSecret instead.
+{{- end }}
+
+{{- if and .Values.mlService.huggingFace.enableEmbeddings (not .Values.secrets.huggingFaceToken) (not .Values.secrets.existingSecret) }}
+
+NOTE: embeddings are enabled but no HuggingFace token was provided. The ML
+service will score diffs from their structure alone and skip the
+similarity prior.
+{{- end }}

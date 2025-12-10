@@ -1,0 +1,31 @@
+{{- if .Values.podDisruptionBudget.enabled }}
+{{/*
+Keeps a node drain from taking the last replica of a component with it. Only
+components that actually run more than one replica get a budget: a PDB over a
+single-replica Deployment blocks drains forever.
+*/}}
+{{- $root := . -}}
+{{- $components := list
+      (dict "name" "gateway" "values" .Values.gateway)
+      (dict "name" "orchestrator" "values" .Values.orchestrator)
+      (dict "name" "ml-service" "values" .Values.mlService)
+      (dict "name" "frontend" "values" .Values.frontend)
+-}}
+{{- range $component := $components }}
+{{- $replicas := ternary $component.values.autoscaling.minReplicas $component.values.replicaCount $component.values.autoscaling.enabled }}
+{{- if gt (int $replicas) 1 }}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ printf "%s-%s" (include "codepulse.fullname" $root) $component.name }}
+  labels:
+    {{- include "codepulse.componentLabels" (dict "root" $root "component" $component.name) | nindent 4 }}
+spec:
+  minAvailable: {{ $root.Values.podDisruptionBudget.minAvailable }}
+  selector:
+    matchLabels:
+      {{- include "codepulse.componentSelectorLabels" (dict "root" $root "component" $component.name) | nindent 6 }}
+{{- end }}
+{{- end }}
+{{- end }}

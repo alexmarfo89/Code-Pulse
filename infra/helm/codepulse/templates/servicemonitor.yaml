@@ -1,0 +1,33 @@
+{{- if .Values.serviceMonitor.enabled }}
+{{/*
+Requires the Prometheus Operator CRDs. Each component exposes metrics on a
+different path, so they get one ServiceMonitor each rather than a shared
+selector.
+*/}}
+{{- $root := . -}}
+{{- $components := list
+      (dict "name" "gateway" "path" "/metrics" "port" .Values.gateway.service.port)
+      (dict "name" "orchestrator" "path" "/actuator/prometheus" "port" .Values.orchestrator.service.port)
+      (dict "name" "ml-service" "path" "/metrics" "port" .Values.mlService.service.port)
+-}}
+{{- range $component := $components }}
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: {{ printf "%s-%s" (include "codepulse.fullname" $root) $component.name }}
+  labels:
+    {{- include "codepulse.componentLabels" (dict "root" $root "component" $component.name) | nindent 4 }}
+    {{- with $root.Values.serviceMonitor.labels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  selector:
+    matchLabels:
+      {{- include "codepulse.componentSelectorLabels" (dict "root" $root "component" $component.name) | nindent 6 }}
+  endpoints:
+    - port: http
+      path: {{ $component.path }}
+      interval: {{ $root.Values.serviceMonitor.interval }}
+{{- end }}
+{{- end }}
