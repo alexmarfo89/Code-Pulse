@@ -1,0 +1,24 @@
+apiVersion: v2
+name: codepulse
+description: ML-powered code review intelligence - gateway, orchestrator, ML scoring service and dashboard.
+type: application
+
+# version is the chart version; appVersion tracks the image tag the chart
+# defaults to and is bumped by CI on release.
+version: 0.1.0
+appVersion: "0.1.0"
+
+keywords:
+  - code-review
+  - static-analysis
+  - machine-learning
+
+maintainers:
+  - name: alexmarfo89
+    url: https://github.com/alexmarfo89/Code-Pulse
+
+annotations:
+  # Postgres and Redis are deliberately not subcharts: production should point
+  # at a managed instance, and bundling them invites someone to run a
+  # single-replica database with no backups.
+  category: DeveloperTools

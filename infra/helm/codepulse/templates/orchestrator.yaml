@@ -1,0 +1,139 @@
+{{- $component := "orchestrator" -}}
+{{- $fullname := printf "%s-%s" (include "codepulse.fullname" .) $component -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $fullname }}
+  labels:
+    {{- include "codepulse.componentLabels" (dict "root" . "component" $component) | nindent 4 }}
+spec:
+  {{- if not .Values.orchestrator.autoscaling.enabled }}
+  replicas: {{ .Values.orchestrator.replicaCount }}
+  {{- end }}
+  selector:
+    matchLabels:
+      {{- include "codepulse.componentSelectorLabels" (dict "root" . "component" $component) | nindent 6 }}
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      # One replica at a time: Flyway takes a lock on startup, and rolling
+      # several new pods at once just makes them queue behind it.
+      maxSurge: 1
+      maxUnavailable: 0
+  template:
+    metadata:
+      labels:
+        {{- include "codepulse.componentSelectorLabels" (dict "root" . "component" $component) | nindent 8 }}
+      annotations:
+        checksum/secret: {{ include (print $.Template.BasePath "/secret.yaml") . | sha256sum }}
+        prometheus.io/scrape: "true"
+        prometheus.io/port: {{ .Values.orchestrator.service.port | quote }}
+        prometheus.io/path: /actuator/prometheus
+    spec:
+      serviceAccountName: {{ include "codepulse.serviceAccountName" . }}
+      {{- with .Values.image.pullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      containers:
+        - name: orchestrator
+          image: {{ include "codepulse.image" (dict "root" . "image" .Values.orchestrator.image) }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          securityContext:
+            {{- toYaml .Values.containerSecurityContext | nindent 12 }}
+          ports:
+            - name: http
+              containerPort: {{ .Values.orchestrator.service.port }}
+          env:
+            {{- include "codepulse.commonEnv" . | nindent 12 }}
+            - name: SERVER_PORT
+              value: {{ .Values.orchestrator.service.port | quote }}
+            - name: ML_SERVICE_URL
+              value: {{ include "codepulse.mlServiceUrl" . | quote }}
+            - name: JWT_ISSUER
+              value: {{ .Values.config.jwtIssuer | quote }}
+            - name: JAVA_OPTS
+              value: {{ .Values.orchestrator.javaOpts | quote }}
+            - name: JWT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "codepulse.secretName" . }}
+                  key: jwt-secret
+          {{- if .Values.orchestrator.coverage.persistence.enabled }}
+          volumeMounts:
+            - name: coverage
+              mountPath: /var/lib/codepulse/coverage
+          {{- end }}
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 20
+            periodSeconds: 10
+            failureThreshold: 6
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            # The JVM plus Flyway migrations need room to start before the
+            # kubelet is allowed to conclude the pod is dead.
+            initialDelaySeconds: 60
+            periodSeconds: 20
+            failureThreshold: 3
+          resources:
+            {{- toYaml .Values.orchestrator.resources | nindent 12 }}
+      {{- if .Values.orchestrator.coverage.persistence.enabled }}
+      volumes:
+        - name: coverage
+          persistentVolumeClaim:
+            claimName: {{ $fullname }}-coverage
+      {{- end }}
+      terminationGracePeriodSeconds: 60
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $fullname }}
+  labels:
+    {{- include "codepulse.componentLabels" (dict "root" . "component" $component) | nindent 4 }}
+spec:
+  type: {{ .Values.orchestrator.service.type }}
+  ports:
+    - name: http
+      port: {{ .Values.orchestrator.service.port }}
+      targetPort: http
+      protocol: TCP
+  selector:
+    {{- include "codepulse.componentSelectorLabels" (dict "root" . "component" $component) | nindent 4 }}
+{{- if .Values.orchestrator.coverage.persistence.enabled }}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ $fullname }}-coverage
+  labels:
+    {{- include "codepulse.componentLabels" (dict "root" . "component" $component) | nindent 4 }}
+spec:
+  accessModes:
+    - {{ .Values.orchestrator.coverage.persistence.accessMode }}
+  resources:
+    requests:
+      storage: {{ .Values.orchestrator.coverage.persistence.size }}
+  {{- with .Values.orchestrator.coverage.persistence.storageClass }}
+  storageClassName: {{ . }}
+  {{- end }}
+{{- end }}

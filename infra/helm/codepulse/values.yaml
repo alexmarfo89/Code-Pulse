@@ -1,0 +1,192 @@
+# Default values for the codepulse chart.
+
+nameOverride: ""
+fullnameOverride: ""
+
+image:
+  registry: ghcr.io
+  repository: alexmarfo89
+  # Applied to every service image unless overridden per service below.
+  tag: ""
+  pullPolicy: IfNotPresent
+  pullSecrets: []
+
+# Shared secrets. In a real cluster set existingSecret and leave these empty so
+# credentials never pass through `helm --set` and into shell history.
+secrets:
+  existingSecret: ""
+  jwtSecret: ""
+  githubWebhookSecret: ""
+  huggingFaceToken: ""
+  databasePassword: ""
+
+# CodePulse does not manage Postgres or Redis; point these at whatever the
+# cluster already runs.
+postgresql:
+  host: postgres
+  port: 5432
+  database: codepulse
+  username: codepulse
+  sslMode: require
+
+redis:
+  url: redis://redis:6379
+
+config:
+  logLevel: info
+  jwtIssuer: codepulse-gateway
+  rateLimitRps: 20
+  # Origins allowed to call the gateway and open a WebSocket. Must include the
+  # dashboard's public URL or the browser will block every request.
+  allowedOrigins:
+    - https://codepulse.example.com
+
+gateway:
+  replicaCount: 2
+  image:
+    name: codepulse-gateway
+    tag: ""
+  service:
+    type: ClusterIP
+    port: 8081
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      memory: 256Mi
+  autoscaling:
+    enabled: true
+    minReplicas: 2
+    maxReplicas: 10
+    targetCPUUtilizationPercentage: 70
+    targetMemoryUtilizationPercentage: 80
+  # WebSocket subscriptions are long-lived, so scale-down is slowed to avoid
+  # churning connections on a brief traffic dip.
+  scaleDownStabilizationSeconds: 300
+
+orchestrator:
+  replicaCount: 2
+  image:
+    name: codepulse-orchestrator
+    tag: ""
+  service:
+    type: ClusterIP
+    port: 8080
+  resources:
+    requests:
+      cpu: 500m
+      memory: 768Mi
+    limits:
+      memory: 1536Mi
+  autoscaling:
+    enabled: true
+    minReplicas: 2
+    maxReplicas: 8
+    targetCPUUtilizationPercentage: 75
+    targetMemoryUtilizationPercentage: 80
+  scaleDownStabilizationSeconds: 300
+  javaOpts: "-XX:MaxRAMPercentage=75 -XX:+UseG1GC -XX:+ExitOnOutOfMemoryError"
+  coverage:
+    # JaCoCo reports uploaded for comparison. ReadWriteMany because every
+    # replica must see reports written by any other.
+    persistence:
+      enabled: false
+      size: 5Gi
+      accessMode: ReadWriteMany
+      storageClass: ""
+
+mlService:
+  replicaCount: 2
+  image:
+    name: codepulse-ml-service
+    tag: ""
+  service:
+    type: ClusterIP
+    port: 8000
+  resources:
+    requests:
+      cpu: 250m
+      memory: 512Mi
+    limits:
+      memory: 1Gi
+  autoscaling:
+    enabled: true
+    minReplicas: 2
+    maxReplicas: 12
+    targetCPUUtilizationPercentage: 70
+    targetMemoryUtilizationPercentage: 80
+  scaleDownStabilizationSeconds: 180
+  huggingFace:
+    inferenceUrl: https://api-inference.huggingface.co/models/microsoft/codebert-base
+    enableEmbeddings: true
+
+frontend:
+  replicaCount: 2
+  image:
+    name: codepulse-frontend
+    tag: ""
+  service:
+    type: ClusterIP
+    port: 3000
+  resources:
+    requests:
+      cpu: 100m
+      memory: 192Mi
+    limits:
+      memory: 384Mi
+  autoscaling:
+    enabled: false
+    minReplicas: 2
+    maxReplicas: 6
+    targetCPUUtilizationPercentage: 70
+    targetMemoryUtilizationPercentage: 80
+  scaleDownStabilizationSeconds: 300
+
+ingress:
+  enabled: true
+  className: nginx
+  host: codepulse.example.com
+  annotations:
+    # The dashboard holds a WebSocket open for the life of the page.
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "3600"
+    # Diffs on the webhook path are large; the default 1m body limit drops them.
+    nginx.ingress.kubernetes.io/proxy-body-size: 8m
+  tls:
+    enabled: true
+    secretName: codepulse-tls
+
+serviceMonitor:
+  # Requires the Prometheus Operator CRDs.
+  enabled: false
+  interval: 15s
+  labels: {}
+
+podDisruptionBudget:
+  enabled: true
+  minAvailable: 1
+
+serviceAccount:
+  create: true
+  name: ""
+  annotations: {}
+
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 10001
+  runAsGroup: 10001
+  fsGroup: 10001
+  seccompProfile:
+    type: RuntimeDefault
+
+containerSecurityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: false
+  capabilities:
+    drop:
+      - ALL
+
+nodeSelector: {}
+tolerations: []
+affinity: {}
