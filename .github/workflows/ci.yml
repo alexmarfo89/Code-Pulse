@@ -22,6 +22,11 @@ jobs:
 
       - name: Validate docker-compose file
         run: docker compose -f docker-compose.yml config --quiet
+        env:
+          # config only interpolates; these satisfy the required-variable
+          # syntax without standing in for real secrets.
+          JWT_SECRET: ci-placeholder-secret-value-000000
+          GITHUB_WEBHOOK_SECRET: ci-placeholder-webhook-secret
 
       - name: Check migrations are named correctly
         run: |
@@ -33,3 +38,130 @@ jobs:
               exit 1
             fi
           done
+
+      - name: Lint Helm chart
+        run: |
+          helm lint infra/helm/codepulse \
+            --set secrets.jwtSecret=ci-placeholder-secret-value-000000 \
+            --set secrets.githubWebhookSecret=ci-placeholder
+
+      - name: Render Helm chart
+        run: |
+          helm template codepulse infra/helm/codepulse \
+            --set secrets.jwtSecret=ci-placeholder-secret-value-000000 \
+            --set secrets.githubWebhookSecret=ci-placeholder \
+            --set serviceMonitor.enabled=true > /tmp/rendered.yaml
+          test -s /tmp/rendered.yaml
+
+  gateway:
+    name: gateway (go)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: gateway
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.22"
+          cache-dependency-path: gateway/go.sum
+
+      - name: Verify formatting
+        run: |
+          unformatted="$(gofmt -l .)"
+          if [ -n "$unformatted" ]; then
+            echo "::error::gofmt needed on: $unformatted"
+            exit 1
+          fi
+
+      - run: go vet ./...
+
+      - name: Test with race detector
+        run: go test -race -coverprofile=coverage.out -covermode=atomic ./...
+
+      - name: Report coverage
+        run: go tool cover -func=coverage.out | tail -n 1
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gateway-coverage
+          path: gateway/coverage.out
+
+  orchestrator:
+    name: orchestrator (java)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+
+      - name: Test with coverage
+        run: mvn -B -f orchestrator/pom.xml verify
+
+      - name: Static analysis
+        run: mvn -B -f orchestrator/pom.xml pmd:check checkstyle:check
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: orchestrator-reports
+          path: |
+            orchestrator/target/site/jacoco/
+            orchestrator/target/surefire-reports/
+
+  ml-service:
+    name: ml-service (python)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ml-service
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: ml-service/requirements-dev.txt
+
+      - run: pip install -r requirements-dev.txt
+
+      - name: Test with coverage
+        run: pytest
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ml-service-coverage
+          path: ml-service/coverage.xml
+
+  frontend:
+    name: frontend (next.js)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - run: npm ci
+
+      - run: npm run typecheck
+
+      - run: npm run lint
+
+      - name: Production build
+        run: npm run build
+        env:
+          NEXT_TELEMETRY_DISABLED: "1"

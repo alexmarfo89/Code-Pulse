@@ -43,7 +43,11 @@
     <module name="PackageName"/>
     <module name="TypeName"/>
     <module name="MethodName"/>
-    <module name="ConstantName"/>
+    <module name="ConstantName">
+      <!-- Allows the conventional lowercase `log` for a static Logger, which
+           every Java codebase and Lombok's @Slf4j both produce. -->
+      <property name="format" value="^([A-Z][A-Z0-9]*(_[A-Z0-9]+)*|log)$"/>
+    </module>
     <module name="LocalVariableName"/>
     <module name="MemberName"/>
     <module name="ParameterName"/>
