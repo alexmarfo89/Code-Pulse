@@ -1,0 +1,142 @@
+name: release
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Target environment
+        type: choice
+        options: [staging, production]
+        default: staging
+
+concurrency:
+  # Never let two deploys race for the same cluster.
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  REGISTRY: ghcr.io
+
+jobs:
+  build:
+    name: build ${{ matrix.service }}
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - service: gateway
+            context: gateway
+            dockerfile: gateway/Dockerfile
+          - service: orchestrator
+            # Root context: the image also needs infra/postgres/migrations.
+            context: .
+            dockerfile: orchestrator/Dockerfile
+          - service: ml-service
+            context: ml-service
+            dockerfile: ml-service/Dockerfile
+          - service: frontend
+            context: frontend
+            dockerfile: frontend/Dockerfile
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Derive version
+        id: version
+        run: |
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            version="${GITHUB_REF#refs/tags/v}"
+          else
+            version="main-$(git rev-parse --short HEAD)"
+          fi
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.REGISTRY }}/${{ github.repository_owner }}/codepulse-${{ matrix.service }}
+          tags: |
+            type=raw,value=${{ steps.version.outputs.version }}
+            type=raw,value=latest,enable={{is_default_branch}}
+            type=sha,format=short
+
+      - uses: docker/build-push-action@v6
+        with:
+          context: ${{ matrix.context }}
+          file: ${{ matrix.dockerfile }}
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          # Shared across matrix legs so a rebuild of one service does not
+          # invalidate the others' layers.
+          cache-from: type=gha,scope=${{ matrix.service }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.service }}
+          build-args: |
+            VERSION=${{ steps.version.outputs.version }}
+            NEXT_PUBLIC_GATEWAY_URL=${{ vars.PUBLIC_GATEWAY_URL }}
+            NEXT_PUBLIC_PROMETHEUS_URL=${{ vars.PUBLIC_PROMETHEUS_URL }}
+
+  deploy:
+    name: deploy
+    needs: build
+    runs-on: ubuntu-latest
+    # Tags go to production; a push to main refreshes staging.
+    environment: ${{ inputs.environment || (startsWith(github.ref, 'refs/tags/v') && 'production' || 'staging') }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: azure/setup-helm@v4
+        with:
+          version: v3.16.3
+
+      - name: Configure kubeconfig
+        run: |
+          mkdir -p "$HOME/.kube"
+          echo "${{ secrets.KUBECONFIG }}" | base64 -d > "$HOME/.kube/config"
+          chmod 600 "$HOME/.kube/config"
+
+      - name: Deploy chart
+        run: |
+          helm upgrade --install codepulse infra/helm/codepulse \
+            --namespace "${{ vars.KUBE_NAMESPACE }}" \
+            --create-namespace \
+            --set image.tag="${{ needs.build.outputs.version }}" \
+            --set secrets.existingSecret="${{ vars.SECRET_NAME }}" \
+            --set ingress.host="${{ vars.INGRESS_HOST }}" \
+            --set config.allowedOrigins="{https://${{ vars.INGRESS_HOST }}}" \
+            --set postgresql.host="${{ vars.DB_HOST }}" \
+            --set redis.url="${{ vars.REDIS_URL }}" \
+            --atomic \
+            --timeout 10m
+
+      - name: Verify rollout
+        run: |
+          for component in gateway orchestrator ml-service frontend; do
+            kubectl rollout status "deploy/codepulse-${component}" \
+              --namespace "${{ vars.KUBE_NAMESPACE }}" --timeout=5m
+          done
+
+      - name: Smoke test
+        run: |
+          kubectl run codepulse-smoke-${{ github.run_id }} \
+            --namespace "${{ vars.KUBE_NAMESPACE }}" \
+            --rm --attach --restart=Never \
+            --image=curlimages/curl:8.10.1 \
+            --command -- curl -fsS --max-time 10 http://codepulse-gateway:8081/health
