@@ -13,6 +13,7 @@ import (
 	"github.com/alexmarfo89/Code-Pulse/gateway/internal/auth"
 	"github.com/alexmarfo89/Code-Pulse/gateway/internal/httpx"
 	"github.com/alexmarfo89/Code-Pulse/gateway/internal/metrics"
+	"github.com/alexmarfo89/Code-Pulse/gateway/internal/promql"
 	"github.com/alexmarfo89/Code-Pulse/gateway/internal/proxy"
 	"github.com/alexmarfo89/Code-Pulse/gateway/internal/redis"
 	"github.com/alexmarfo89/Code-Pulse/gateway/internal/store"
@@ -35,6 +36,7 @@ type server struct {
 	forwarder      *proxy.Forwarder
 	hub            *ws.Hub
 	users          *store.UserStore
+	latency        *promql.LatencyReporter
 	allowedOrigins []string
 }
 
@@ -67,7 +69,32 @@ func (s *server) router() *gin.Engine {
 	// methods would hand a logged-in user the ingest API.
 	router.GET("/api/*path", s.jwt.Middleware(), s.limiter.Middleware(readBucket), s.handleAPIRead)
 
+	// Served by the gateway itself rather than proxied: Prometheus has no
+	// auth, so it stays on the internal network and only these named
+	// queries are reachable from a browser.
+	router.GET("/observability/latency", s.jwt.Middleware(), s.limiter.Middleware(readBucket), s.handleLatency)
+
 	return router
+}
+
+func (s *server) handleLatency(c *gin.Context) {
+	window := c.DefaultQuery("window", "1h")
+
+	ctx, cancel := context.WithTimeout(c.Request.Context(), 8*time.Second)
+	defer cancel()
+
+	report, err := s.latency.Report(ctx, window)
+	switch {
+	case errors.Is(err, promql.ErrUnknownWindow):
+		c.JSON(http.StatusBadRequest, gin.H{"error": "window must be one of 15m, 1h, 6h, 24h"})
+	case errors.Is(err, promql.ErrUnavailable):
+		c.JSON(http.StatusBadGateway, gin.H{"error": "metrics backend unavailable"})
+	case err != nil:
+		slog.Error("latency report failed", "error", err)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "internal error"})
+	default:
+		c.JSON(http.StatusOK, report)
+	}
 }
 
 func (s *server) handleAPIRead(c *gin.Context) {

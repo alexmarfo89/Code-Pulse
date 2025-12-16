@@ -20,6 +20,7 @@ type Config struct {
 	RateLimitRPS        int
 	RateLimitWindow     time.Duration
 	OrchestratorURL     string
+	PrometheusURL       string
 	DatabaseURL         string
 	ShutdownTimeout     time.Duration
 }
@@ -40,6 +41,7 @@ func Load() (*Config, error) {
 		RateLimitRPS:        envInt("RATE_LIMIT_RPS", 20),
 		RateLimitWindow:     envDuration("RATE_LIMIT_WINDOW", time.Second),
 		OrchestratorURL:     env("ORCHESTRATOR_URL", "http://orchestrator:8080"),
+		PrometheusURL:       env("PROMETHEUS_URL", "http://prometheus:9090"),
 		ShutdownTimeout:     envDuration("SHUTDOWN_TIMEOUT", 15*time.Second),
 	}
 	cfg.DatabaseURL = databaseURL()

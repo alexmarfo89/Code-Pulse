@@ -34,6 +34,7 @@ func TestLoadAppliesDefaults(t *testing.T) {
 		{"RateLimitRPS", cfg.RateLimitRPS, 20},
 		{"RateLimitWindow", cfg.RateLimitWindow, time.Second},
 		{"OrchestratorURL", cfg.OrchestratorURL, "http://orchestrator:8080"},
+		{"PrometheusURL", cfg.PrometheusURL, "http://prometheus:9090"},
 		{"ShutdownTimeout", cfg.ShutdownTimeout, 15 * time.Second},
 	}
 

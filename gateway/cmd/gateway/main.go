@@ -16,6 +16,7 @@ import (
 
 	"github.com/alexmarfo89/Code-Pulse/gateway/internal/auth"
 	"github.com/alexmarfo89/Code-Pulse/gateway/internal/config"
+	"github.com/alexmarfo89/Code-Pulse/gateway/internal/promql"
 	"github.com/alexmarfo89/Code-Pulse/gateway/internal/proxy"
 	"github.com/alexmarfo89/Code-Pulse/gateway/internal/redis"
 	"github.com/alexmarfo89/Code-Pulse/gateway/internal/store"
@@ -78,6 +79,11 @@ func run() error {
 	}
 	defer users.Close()
 
+	prometheus, err := promql.New(cfg.PrometheusURL, 5*time.Second)
+	if err != nil {
+		return err
+	}
+
 	// One list governs both the WebSocket upgrade check and CORS: they are
 	// the same trust decision about which dashboard origins may talk to us.
 	allowedOrigins := splitAndTrim(os.Getenv("WS_ALLOWED_ORIGINS"))
@@ -95,6 +101,7 @@ func run() error {
 			forwarder:      forwarder,
 			hub:            hub,
 			users:          users,
+			latency:        promql.NewLatencyReporter(prometheus),
 			allowedOrigins: allowedOrigins,
 		}).router(),
 		ReadHeaderTimeout: 5 * time.Second,
