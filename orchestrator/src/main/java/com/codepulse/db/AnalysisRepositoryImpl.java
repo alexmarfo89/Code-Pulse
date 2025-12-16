@@ -18,15 +18,17 @@ public class AnalysisRepositoryImpl implements AnalysisRepositoryCustom {
 
     private static final String UPSERT_SQL = """
             INSERT INTO analysis_results (
-                id, pr_event_id, bug_risk_score, complexity_score, static_issues, coverage_delta, created_at)
+                id, pr_event_id, bug_risk_score, complexity_score,
+                static_issues, coverage_delta, stage_trace, created_at)
             VALUES (
                 gen_random_uuid(), :prEventId, :bugRisk, :complexity,
-                CAST(:staticIssues AS jsonb), CAST(:coverageDelta AS jsonb), now())
+                CAST(:staticIssues AS jsonb), CAST(:coverageDelta AS jsonb), CAST(:stageTrace AS jsonb), now())
             ON CONFLICT (pr_event_id) DO UPDATE SET
                 bug_risk_score   = EXCLUDED.bug_risk_score,
                 complexity_score = EXCLUDED.complexity_score,
                 static_issues    = EXCLUDED.static_issues,
-                coverage_delta   = EXCLUDED.coverage_delta
+                coverage_delta   = EXCLUDED.coverage_delta,
+                stage_trace      = EXCLUDED.stage_trace
             """;
 
     @PersistenceContext
@@ -49,6 +51,7 @@ public class AnalysisRepositoryImpl implements AnalysisRepositoryCustom {
                 .setParameter("complexity", result.getComplexityScore())
                 .setParameter("staticIssues", toJson(result.getStaticIssues()))
                 .setParameter("coverageDelta", toJson(result.getCoverageDelta()))
+                .setParameter("stageTrace", toJson(result.getStages()))
                 .executeUpdate();
 
         // The row was written by native SQL, so any managed copy in the
@@ -56,12 +59,10 @@ public class AnalysisRepositoryImpl implements AnalysisRepositoryCustom {
         entityManager.flush();
         entityManager.clear();
 
-        AnalysisResult persisted = entityManager
+        return entityManager
                 .createQuery("select a from AnalysisResult a where a.prEventId = :prEventId", AnalysisResult.class)
                 .setParameter("prEventId", prEventId)
                 .getSingleResult();
-        persisted.setStages(result.getStages());
-        return persisted;
     }
 
     private String toJson(Object value) {

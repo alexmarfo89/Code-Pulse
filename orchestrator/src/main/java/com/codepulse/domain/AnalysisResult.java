@@ -13,7 +13,6 @@ import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
-import jakarta.persistence.Transient;
 
 import org.hibernate.annotations.CreationTimestamp;
 import org.hibernate.annotations.JdbcTypeCode;
@@ -67,11 +66,9 @@ public class AnalysisResult {
     @Column(name = "created_at", updatable = false)
     private Instant createdAt;
 
-    /**
-     * Per-stage timings and outcomes. Not persisted: this is diagnostic
-     * telemetry for the live dashboard trace panel, not analysis state.
-     */
-    @Transient
+    /** Per-stage timings and outcomes, backing the dashboard trace panel. */
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "stage_trace", nullable = false)
     private List<StageTrace> stages = new ArrayList<>();
 
     protected AnalysisResult() {

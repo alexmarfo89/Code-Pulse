@@ -63,12 +63,13 @@ export interface AnalysisDetail {
   complexityScore: number;
   issues: StaticIssue[];
   coverage: CoverageDelta | null;
+  /** Empty for analyses stored before stage traces were persisted. */
+  stages: StageTrace[];
   createdAt: string;
 }
 
-/** The live frame pushed over the WebSocket; a detail plus pipeline timings. */
+/** The live frame pushed over the WebSocket; a detail plus end-to-end time. */
 export interface AnalysisFrame extends AnalysisDetail {
-  stages: StageTrace[];
   pipelineMs: number;
 }
 

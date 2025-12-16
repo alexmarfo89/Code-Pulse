@@ -16,10 +16,15 @@ import { consume, openEventStream, type StreamState, type WsEvent } from "./stre
 /** Caps the rendered list; the dashboard is a live view, not an archive. */
 const MAX_ROWS = 100;
 
+/** Full frames are heavier than summaries, so far fewer are retained. */
+const MAX_FRAMES = 12;
+
 export interface AnalysisFeed {
   analyses: AnalysisSummary[];
   /** Ids that arrived over the socket this session, for the live highlight. */
   liveIds: ReadonlySet<string>;
+  /** Newest first: complete frames received over the socket this session. */
+  frames: AnalysisFrame[];
   state: StreamState;
   loading: boolean;
   error: string | null;
@@ -29,6 +34,7 @@ export interface AnalysisFeed {
 export function useAnalysisFeed(limit = 50): AnalysisFeed {
   const [analyses, setAnalyses] = useState<AnalysisSummary[]>([]);
   const [liveIds, setLiveIds] = useState<Set<string>>(() => new Set());
+  const [frames, setFrames] = useState<AnalysisFrame[]>([]);
   const [state, setState] = useState<StreamState>("connecting");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -72,6 +78,9 @@ export function useAnalysisFeed(limit = 50): AnalysisFeed {
 
       const frame = event.data;
       setAnalyses((current) => merge(current, [toSummary(frame)]));
+      setFrames((current) =>
+        [frame, ...current.filter((f) => f.prEventId !== frame.prEventId)].slice(0, MAX_FRAMES),
+      );
       setLiveIds((current) => {
         const next = new Set(current);
         next.add(frame.prEventId);
@@ -84,7 +93,7 @@ export function useAnalysisFeed(limit = 50): AnalysisFeed {
 
   const liveView = useMemo<ReadonlySet<string>>(() => liveIds, [liveIds]);
 
-  return { analyses, liveIds: liveView, state, loading, error, reload };
+  return { analyses, liveIds: liveView, frames, state, loading, error, reload };
 }
 
 /** Newest first, one row per pull request, bounded length. */

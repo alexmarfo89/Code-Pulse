@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
 
+import { AgentTrace } from "@/components/AgentTrace";
 import { AppShell } from "@/components/AppShell";
 import { AuthGuard } from "@/components/AuthGuard";
 import { CoverageHeatmap } from "@/components/CoverageHeatmap";
@@ -94,6 +95,7 @@ function PrDetail() {
         </div>
 
         <div className="space-y-6">
+          <AgentTrace stages={analysis.stages ?? []} />
           <CoverageHeatmap coverage={analysis.coverage} />
           <IssueTable issues={analysis.issues} />
         </div>

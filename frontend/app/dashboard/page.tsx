@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { AppShell } from "@/components/AppShell";
 import { AuthGuard } from "@/components/AuthGuard";
 import { ConnectionBadge } from "@/components/ConnectionBadge";
+import { LiveFeed } from "@/components/LiveFeed";
 import { PrCard } from "@/components/PrCard";
 import { StatsBar } from "@/components/StatsBar";
 import { ApiError, getStats, type AnalysisStats } from "@/lib/api";
@@ -26,7 +27,7 @@ export default function DashboardPage() {
 }
 
 function Dashboard() {
-  const { analyses, liveIds, state, loading, error, reload } = useAnalysisFeed();
+  const { analyses, liveIds, frames, state, loading, error, reload } = useAnalysisFeed();
   const [stats, setStats] = useState<AnalysisStats | null>(null);
   const visible = useDocumentVisible();
 
@@ -79,26 +80,32 @@ function Dashboard() {
         </div>
       )}
 
-      {loading && analyses.length === 0 ? (
-        <SkeletonGrid />
-      ) : analyses.length === 0 ? (
-        <EmptyState />
-      ) : (
-        <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-          {analyses.map((analysis) => (
-            <li key={analysis.prEventId} className="animate-fade-in-up">
-              <PrCard analysis={analysis} isLive={liveIds.has(analysis.prEventId)} />
-            </li>
-          ))}
-        </ul>
-      )}
+      <div className="grid gap-6 xl:grid-cols-[1fr_340px]">
+        {loading && analyses.length === 0 ? (
+          <SkeletonGrid />
+        ) : analyses.length === 0 ? (
+          <EmptyState />
+        ) : (
+          <ul className="grid content-start gap-3 sm:grid-cols-2">
+            {analyses.map((analysis) => (
+              <li key={analysis.prEventId} className="animate-fade-in-up">
+                <PrCard analysis={analysis} isLive={liveIds.has(analysis.prEventId)} />
+              </li>
+            ))}
+          </ul>
+        )}
+
+        <aside className="xl:sticky xl:top-20 xl:self-start">
+          <LiveFeed frames={frames} state={state} />
+        </aside>
+      </div>
     </div>
   );
 }
 
 function SkeletonGrid() {
   return (
-    <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3" aria-hidden="true">
+    <ul className="grid content-start gap-3 sm:grid-cols-2" aria-hidden="true">
       {Array.from({ length: 6 }, (_, i) => (
         <li key={i} className="panel h-[120px] animate-pulse-ring bg-ink-900" />
       ))}

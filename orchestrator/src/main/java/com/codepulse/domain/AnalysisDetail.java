@@ -13,6 +13,7 @@ public record AnalysisDetail(
         double complexityScore,
         List<StaticIssue> issues,
         CoverageDelta coverage,
+        List<StageTrace> stages,
         Instant createdAt) {
 
     public static AnalysisDetail from(AnalysisResult result, PrEvent event) {
@@ -24,6 +25,7 @@ public record AnalysisDetail(
                 result.getComplexityScore(),
                 result.getStaticIssues(),
                 result.getCoverageDelta(),
+                result.getStages(),
                 result.getCreatedAt());
     }
 }
