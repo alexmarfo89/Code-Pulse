@@ -134,6 +134,37 @@ export function getTrend(limit = 50, signal?: AbortSignal): Promise<TrendPoint[]
   return request<TrendPoint[]>(`/api/analysis/trend?limit=${limit}`, signal);
 }
 
+export type LatencyWindow = "15m" | "1h" | "6h" | "24h";
+
+/** [unix seconds, value]; gaps mean Prometheus had no data for that step. */
+export type Sample = [number, number];
+
+export type LatencySeriesName =
+  | "pipeline_p50"
+  | "pipeline_p95"
+  | "pipeline_p99"
+  | "ml_p50"
+  | "ml_p95"
+  | "gateway_p50"
+  | "gateway_p99"
+  | "gateway_rps"
+  | "gateway_error_ratio"
+  | "pipeline_throughput";
+
+export interface LatencyReport {
+  window: LatencyWindow;
+  step_seconds: number;
+  generated_at: string;
+  series: Partial<Record<LatencySeriesName, Sample[]>>;
+  /** Series whose query failed, as opposed to series with no traffic. */
+  failed: LatencySeriesName[];
+}
+
+/** Served by the gateway from fixed PromQL; Prometheus is never browser-facing. */
+export function getLatency(window: LatencyWindow, signal?: AbortSignal): Promise<LatencyReport> {
+  return request<LatencyReport>(`/observability/latency?window=${window}`, signal);
+}
+
 async function request<T>(path: string, signal?: AbortSignal): Promise<T> {
   const response = await fetch(`${config.gatewayUrl}${path}`, {
     headers: { Accept: "application/json", ...authHeaders() },

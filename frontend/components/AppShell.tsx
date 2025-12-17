@@ -8,6 +8,7 @@ import { clearSession, type Session } from "@/lib/auth";
 const NAV = [
   { href: "/dashboard", label: "Dashboard" },
   { href: "/trends", label: "Trends" },
+  { href: "/metrics", label: "Metrics" },
 ];
 
 export function AppShell({ session, children }: { session: Session; children: React.ReactNode }) {

@@ -157,7 +157,6 @@ services:
         # Baked in at build time: Next.js inlines NEXT_PUBLIC_* into the client
         # bundle, so these cannot be changed by restarting the container.
         NEXT_PUBLIC_GATEWAY_URL: ${NEXT_PUBLIC_GATEWAY_URL:-http://localhost:8081}
-        NEXT_PUBLIC_PROMETHEUS_URL: ${NEXT_PUBLIC_PROMETHEUS_URL:-http://localhost:9090}
     image: ghcr.io/alexmarfo89/codepulse-frontend:${CODEPULSE_VERSION:-dev}
     container_name: codepulse-frontend
     restart: unless-stopped

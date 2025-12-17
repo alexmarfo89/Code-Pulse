@@ -13,7 +13,6 @@ export const config = {
   gatewayUrl: GATEWAY_URL.replace(/\/$/, ""),
   /** Derived from the gateway URL so a single env var moves both channels. */
   websocketUrl: process.env.NEXT_PUBLIC_WS_URL ?? toWebSocketUrl(GATEWAY_URL),
-  prometheusUrl: (process.env.NEXT_PUBLIC_PROMETHEUS_URL ?? "http://localhost:9090").replace(/\/$/, ""),
 } as const;
 
 function toWebSocketUrl(httpUrl: string): string {

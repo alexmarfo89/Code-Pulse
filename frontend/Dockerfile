@@ -14,9 +14,7 @@ COPY . .
 # NEXT_PUBLIC_* values are inlined at build time, so the API origin has to be
 # known here rather than injected at run time.
 ARG NEXT_PUBLIC_GATEWAY_URL=http://localhost:8081
-ARG NEXT_PUBLIC_PROMETHEUS_URL=http://localhost:9090
 ENV NEXT_PUBLIC_GATEWAY_URL=${NEXT_PUBLIC_GATEWAY_URL} \
-    NEXT_PUBLIC_PROMETHEUS_URL=${NEXT_PUBLIC_PROMETHEUS_URL} \
     NEXT_TELEMETRY_DISABLED=1
 
 RUN npm run build
