@@ -55,6 +55,22 @@ spec:
                 name: {{ $fullname }}-gateway
                 port:
                   number: {{ .Values.gateway.service.port }}
+          - path: /observability
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ $fullname }}-gateway
+                port:
+                  number: {{ .Values.gateway.service.port }}
+          {{- if .Values.grafana.enabled }}
+          - path: {{ .Values.grafana.path }}
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ $fullname }}-grafana
+                port:
+                  number: 3000
+          {{- end }}
           # Everything else is the dashboard.
           - path: /
             pathType: Prefix

@@ -81,7 +81,7 @@ deployment spec where anyone with get-pod access can read them.
 - name: LOG_LEVEL
   value: {{ .Values.config.logLevel | quote }}
 - name: DB_HOST
-  value: {{ .Values.postgresql.host | quote }}
+  value: {{ include "codepulse.postgresHost" . | quote }}
 - name: DB_PORT
   value: {{ .Values.postgresql.port | quote }}
 - name: DB_NAME
@@ -89,7 +89,7 @@ deployment spec where anyone with get-pod access can read them.
 - name: DB_USER
   value: {{ .Values.postgresql.username | quote }}
 - name: DB_SSLMODE
-  value: {{ .Values.postgresql.sslMode | quote }}
+  value: {{ include "codepulse.postgresSslMode" . | quote }}
 - name: DB_PASSWORD
   valueFrom:
     secretKeyRef:
@@ -107,4 +107,58 @@ deployment spec where anyone with get-pod access can read them.
 
 {{- define "codepulse.gatewayUrl" -}}
 {{- printf "http://%s-gateway:%v" (include "codepulse.fullname" .) .Values.gateway.service.port -}}
+{{- end -}}
+
+{{/*
+Data-store addresses. Each resolves to the bundled in-cluster instance when it
+is enabled, and otherwise to the external address, which is then mandatory:
+rendering a release that points at nothing would only fail later, at runtime.
+*/}}
+{{- define "codepulse.postgresHost" -}}
+{{- if .Values.postgresql.enabled -}}
+{{- printf "%s-postgresql" (include "codepulse.fullname" .) -}}
+{{- else -}}
+{{- required "postgresql.host is required when postgresql.enabled=false" .Values.postgresql.host -}}
+{{- end -}}
+{{- end -}}
+
+{{/* The bundled Postgres has no TLS; external databases use the configured mode. */}}
+{{- define "codepulse.postgresSslMode" -}}
+{{- if .Values.postgresql.enabled -}}
+disable
+{{- else -}}
+{{- .Values.postgresql.sslMode -}}
+{{- end -}}
+{{- end -}}
+
+{{- define "codepulse.redisUrl" -}}
+{{- if .Values.redis.enabled -}}
+{{- printf "redis://%s-redis:6379" (include "codepulse.fullname" .) -}}
+{{- else -}}
+{{- required "redis.url is required when redis.enabled=false" .Values.redis.url -}}
+{{- end -}}
+{{- end -}}
+
+{{- define "codepulse.prometheusUrl" -}}
+{{- if .Values.prometheus.enabled -}}
+{{- printf "http://%s-prometheus:9090" (include "codepulse.fullname" .) -}}
+{{- else -}}
+{{- .Values.prometheus.url -}}
+{{- end -}}
+{{- end -}}
+
+{{/* Pod placement shared by every workload. */}}
+{{- define "codepulse.scheduling" -}}
+{{- with .Values.nodeSelector }}
+nodeSelector:
+  {{- toYaml . | nindent 2 }}
+{{- end }}
+{{- with .Values.tolerations }}
+tolerations:
+  {{- toYaml . | nindent 2 }}
+{{- end }}
+{{- with .Values.affinity }}
+affinity:
+  {{- toYaml . | nindent 2 }}
+{{- end }}
 {{- end -}}

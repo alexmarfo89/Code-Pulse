@@ -86,15 +86,17 @@ build: ## Build all service images without starting them
 
 # --- Kubernetes -------------------------------------------------------------
 
+HELM_DEV_SECRETS = \
+	--set secrets.jwtSecret=local-development-secret-000000000 \
+	--set secrets.githubWebhookSecret=local \
+	--set secrets.databasePassword=local \
+	--set secrets.grafanaAdminPassword=local
+
 helm-lint: ## Lint the Helm chart
-	$(HELM) lint infra/helm/codepulse \
-		--set secrets.jwtSecret=local-development-secret-000000000 \
-		--set secrets.githubWebhookSecret=local
+	$(HELM) lint infra/k8s/helm/codepulse $(HELM_DEV_SECRETS)
 
 helm-template: ## Render the chart to stdout
-	$(HELM) template codepulse infra/helm/codepulse \
-		--set secrets.jwtSecret=local-development-secret-000000000 \
-		--set secrets.githubWebhookSecret=local
+	$(HELM) template codepulse infra/k8s/helm/codepulse $(HELM_DEV_SECRETS)
 
 clean: ## Remove build artefacts
 	rm -rf orchestrator/target frontend/.next frontend/out ml-service/.pytest_cache

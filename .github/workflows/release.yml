@@ -114,14 +114,16 @@ jobs:
 
       - name: Deploy chart
         run: |
-          helm upgrade --install codepulse infra/helm/codepulse \
+          helm upgrade --install codepulse infra/k8s/helm/codepulse \
             --namespace "${{ vars.KUBE_NAMESPACE }}" \
             --create-namespace \
             --set image.tag="${{ needs.build.outputs.version }}" \
             --set secrets.existingSecret="${{ vars.SECRET_NAME }}" \
             --set ingress.host="${{ vars.INGRESS_HOST }}" \
             --set config.allowedOrigins="{https://${{ vars.INGRESS_HOST }}}" \
+            --set postgresql.enabled=false \
             --set postgresql.host="${{ vars.DB_HOST }}" \
+            --set redis.enabled=false \
             --set redis.url="${{ vars.REDIS_URL }}" \
             --atomic \
             --timeout 10m

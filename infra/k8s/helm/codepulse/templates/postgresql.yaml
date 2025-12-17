@@ -1,0 +1,128 @@
+{{- if .Values.postgresql.enabled }}
+{{- $component := "postgresql" -}}
+{{- $fullname := printf "%s-%s" (include "codepulse.fullname" .) $component -}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $fullname }}-init
+  labels:
+    {{- include "codepulse.componentLabels" (dict "root" . "component" $component) | nindent 4 }}
+data:
+  # Mirrors infra/postgres/init.sql. It runs once, as superuser, on an empty
+  # data directory, and only installs the extension the application role
+  # cannot create itself; the schema belongs to Flyway.
+  00-extensions.sql: |
+    CREATE EXTENSION IF NOT EXISTS vector;
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $fullname }}
+  labels:
+    {{- include "codepulse.componentLabels" (dict "root" . "component" $component) | nindent 4 }}
+spec:
+  # Headless: the StatefulSet's stable identity, and with a single replica
+  # the name resolves straight to the pod.
+  clusterIP: None
+  ports:
+    - name: postgres
+      port: {{ .Values.postgresql.port }}
+      targetPort: postgres
+  selector:
+    {{- include "codepulse.componentSelectorLabels" (dict "root" . "component" $component) | nindent 4 }}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ $fullname }}
+  labels:
+    {{- include "codepulse.componentLabels" (dict "root" . "component" $component) | nindent 4 }}
+spec:
+  serviceName: {{ $fullname }}
+  # One writer. Replication and failover are what a managed database is for;
+  # see the note on postgresql.enabled in values.yaml.
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- include "codepulse.componentSelectorLabels" (dict "root" . "component" $component) | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "codepulse.componentSelectorLabels" (dict "root" . "component" $component) | nindent 8 }}
+      annotations:
+        checksum/secret: {{ include (print $.Template.BasePath "/secret.yaml") . | sha256sum }}
+    spec:
+      serviceAccountName: {{ include "codepulse.serviceAccountName" . }}
+      # The image's entrypoint expects its own postgres user (999), not the
+      # chart-wide 10001.
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 999
+        runAsGroup: 999
+        fsGroup: 999
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: postgresql
+          image: {{ .Values.postgresql.image }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          securityContext:
+            {{- toYaml .Values.containerSecurityContext | nindent 12 }}
+          ports:
+            - name: postgres
+              containerPort: 5432
+          env:
+            - name: POSTGRES_DB
+              value: {{ .Values.postgresql.database | quote }}
+            - name: POSTGRES_USER
+              value: {{ .Values.postgresql.username | quote }}
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "codepulse.secretName" . }}
+                  key: database-password
+            # A subdirectory, because a fresh volume's lost+found makes the
+            # mount point itself look non-empty to initdb.
+            - name: PGDATA
+              value: /var/lib/postgresql/data/pgdata
+          readinessProbe:
+            exec:
+              command: ["sh", "-c", "pg_isready -U \"$POSTGRES_USER\" -d \"$POSTGRES_DB\" -h 127.0.0.1"]
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            exec:
+              command: ["sh", "-c", "pg_isready -U \"$POSTGRES_USER\" -d \"$POSTGRES_DB\" -h 127.0.0.1"]
+            initialDelaySeconds: 30
+            periodSeconds: 20
+            failureThreshold: 6
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/postgresql/data
+            - name: init
+              mountPath: /docker-entrypoint-initdb.d
+              readOnly: true
+          resources:
+            {{- toYaml .Values.postgresql.resources | nindent 12 }}
+      # Postgres needs time to checkpoint on SIGTERM; killing it early forces
+      # crash recovery on the next start.
+      terminationGracePeriodSeconds: 60
+      volumes:
+        - name: init
+          configMap:
+            name: {{ $fullname }}-init
+      {{- include "codepulse.scheduling" . | nindent 6 }}
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+        labels:
+          {{- include "codepulse.componentSelectorLabels" (dict "root" . "component" $component) | nindent 10 }}
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        {{- with .Values.postgresql.persistence.storageClass }}
+        storageClassName: {{ . | quote }}
+        {{- end }}
+        resources:
+          requests:
+            storage: {{ .Values.postgresql.persistence.size }}
+{{- end }}

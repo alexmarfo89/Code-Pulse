@@ -5,7 +5,7 @@ type: application
 
 # version is the chart version; appVersion tracks the image tag the chart
 # defaults to and is bumped by CI on release.
-version: 0.1.0
+version: 0.2.0
 appVersion: "0.1.0"
 
 keywords:
@@ -18,7 +18,8 @@ maintainers:
     url: https://github.com/alexmarfo89/Code-Pulse
 
 annotations:
-  # Postgres and Redis are deliberately not subcharts: production should point
-  # at a managed instance, and bundling them invites someone to run a
-  # single-replica database with no backups.
+  # Postgres, Redis, Prometheus and Grafana are plain templates rather than
+  # subcharts, each behind an `enabled` switch. That keeps the chart
+  # dependency-free and lets production swap the data stores for managed
+  # instances without touching anything else.
   category: DeveloperTools

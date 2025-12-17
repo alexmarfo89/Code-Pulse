@@ -12,25 +12,94 @@ image:
   pullSecrets: []
 
 # Shared secrets. In a real cluster set existingSecret and leave these empty so
-# credentials never pass through `helm --set` and into shell history.
+# credentials never pass through `helm --set` and into shell history. An
+# existing Secret must carry the keys jwt-secret, github-webhook-secret,
+# database-password, huggingface-token and, when Grafana is bundled,
+# grafana-admin-password.
 secrets:
   existingSecret: ""
   jwtSecret: ""
   githubWebhookSecret: ""
   huggingFaceToken: ""
   databasePassword: ""
+  grafanaAdminPassword: ""
 
-# CodePulse does not manage Postgres or Redis; point these at whatever the
-# cluster already runs.
+# Bundled data stores. They make a single `helm install` a complete stack,
+# which is right for evaluation and staging. Production should disable them
+# and point at managed Postgres and Redis, which bring the backups, failover
+# and point-in-time recovery a single in-cluster pod cannot.
 postgresql:
-  host: postgres
+  enabled: true
+  # pgvector's image is stock Postgres 16 with the extension preinstalled.
+  image: pgvector/pgvector:pg16
+  # Only used when enabled=false.
+  host: ""
   port: 5432
   database: codepulse
   username: codepulse
+  # Only applies to an external database; the bundled instance has no TLS.
   sslMode: require
+  persistence:
+    size: 10Gi
+    storageClass: ""
+  resources:
+    requests:
+      cpu: 250m
+      memory: 512Mi
+    limits:
+      memory: 1Gi
 
 redis:
-  url: redis://redis:6379
+  enabled: true
+  image: redis:7-alpine
+  # Only used when enabled=false.
+  url: ""
+  # Redis holds nothing but rate-limit windows a few seconds long, so the
+  # bundled instance runs without persistence and evicts under pressure.
+  maxMemory: 128mb
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      memory: 192Mi
+
+# Bundled observability. Prometheus discovers the CodePulse pods through
+# their prometheus.io/* annotations; Grafana is provisioned with the same
+# datasource and dashboard as the docker-compose stack.
+prometheus:
+  enabled: true
+  image: prom/prometheus:v2.53.0
+  # Only used when enabled=false, to back the dashboard's /metrics page with
+  # an existing Prometheus. Leave empty to have the gateway's default.
+  url: ""
+  scrapeInterval: 10s
+  retention: 15d
+  persistence:
+    size: 20Gi
+    storageClass: ""
+  resources:
+    requests:
+      cpu: 200m
+      memory: 512Mi
+    limits:
+      memory: 2Gi
+
+grafana:
+  enabled: true
+  image: grafana/grafana:11.1.0
+  adminUser: admin
+  # Grants read-only dashboard access without a login. Off by default: the
+  # dashboards reveal traffic volume and failure rates.
+  anonymousViewer: false
+  # Served under the dashboard host when the ingress is enabled.
+  path: /grafana
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      memory: 512Mi
 
 config:
   logLevel: info
@@ -110,12 +179,14 @@ mlService:
       memory: 512Mi
     limits:
       memory: 1Gi
+  # Scoring is CPU-bound — diff feature extraction and the 768-to-384
+  # projection — so CPU is the only scaling signal. Memory stays flat per
+  # request and would only add noise to the decision.
   autoscaling:
     enabled: true
     minReplicas: 2
-    maxReplicas: 12
-    targetCPUUtilizationPercentage: 70
-    targetMemoryUtilizationPercentage: 80
+    maxReplicas: 10
+    targetCPUUtilizationPercentage: 60
   scaleDownStabilizationSeconds: 180
   huggingFace:
     inferenceUrl: https://api-inference.huggingface.co/models/microsoft/codebert-base

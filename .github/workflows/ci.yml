@@ -39,19 +39,37 @@ jobs:
             fi
           done
 
+      - name: Check the chart's dashboard matches the compose stack's
+        run: |
+          cmp infra/grafana/dashboards/codepulse.json infra/k8s/helm/codepulse/dashboards/codepulse.json \
+            || { echo "::error::copy infra/grafana/dashboards/codepulse.json into the chart"; exit 1; }
+
       - name: Lint Helm chart
         run: |
-          helm lint infra/helm/codepulse \
-            --set secrets.jwtSecret=ci-placeholder-secret-value-000000 \
-            --set secrets.githubWebhookSecret=ci-placeholder
-
-      - name: Render Helm chart
-        run: |
-          helm template codepulse infra/helm/codepulse \
+          helm lint infra/k8s/helm/codepulse \
             --set secrets.jwtSecret=ci-placeholder-secret-value-000000 \
             --set secrets.githubWebhookSecret=ci-placeholder \
+            --set secrets.databasePassword=ci-placeholder \
+            --set secrets.grafanaAdminPassword=ci-placeholder
+
+      - name: Render Helm chart (bundled stack)
+        run: |
+          helm template codepulse infra/k8s/helm/codepulse \
+            --set secrets.jwtSecret=ci-placeholder-secret-value-000000 \
+            --set secrets.githubWebhookSecret=ci-placeholder \
+            --set secrets.databasePassword=ci-placeholder \
+            --set secrets.grafanaAdminPassword=ci-placeholder \
             --set serviceMonitor.enabled=true > /tmp/rendered.yaml
           test -s /tmp/rendered.yaml
+
+      - name: Render Helm chart (managed data stores, as deployed)
+        run: |
+          helm template codepulse infra/k8s/helm/codepulse \
+            --set secrets.existingSecret=codepulse \
+            --set postgresql.enabled=false --set postgresql.host=db.internal \
+            --set redis.enabled=false --set redis.url=redis://cache.internal:6379 > /tmp/managed.yaml
+          ! grep -q 'name: codepulse-postgresql' /tmp/managed.yaml
+          grep -q 'db.internal' /tmp/managed.yaml
 
   gateway:
     name: gateway (go)

@@ -48,7 +48,11 @@ spec:
             - name: ORCHESTRATOR_URL
               value: {{ include "codepulse.orchestratorUrl" . | quote }}
             - name: REDIS_URL
-              value: {{ .Values.redis.url | quote }}
+              value: {{ include "codepulse.redisUrl" . | quote }}
+            {{- with (include "codepulse.prometheusUrl" .) }}
+            - name: PROMETHEUS_URL
+              value: {{ . | quote }}
+            {{- end }}
             - name: RATE_LIMIT_RPS
               value: {{ .Values.config.rateLimitRps | quote }}
             - name: JWT_ISSUER

@@ -3,6 +3,9 @@ CodePulse {{ .Chart.AppVersion }} is deployed as {{ .Release.Name }}.
 {{ if .Values.ingress.enabled -}}
 Dashboard:  http{{ if .Values.ingress.tls.enabled }}s{{ end }}://{{ .Values.ingress.host }}
 Webhook:    http{{ if .Values.ingress.tls.enabled }}s{{ end }}://{{ .Values.ingress.host }}/webhook/github
+{{- if .Values.grafana.enabled }}
+Grafana:    http{{ if .Values.ingress.tls.enabled }}s{{ end }}://{{ .Values.ingress.host }}{{ .Values.grafana.path }}  (user: {{ .Values.grafana.adminUser }})
+{{- end }}
 
 Point your GitHub webhook at the URL above, with content type application/json
 and the same secret you set in secrets.githubWebhookSecret.
@@ -16,6 +19,13 @@ Watch the rollout:
 
   kubectl --namespace {{ .Release.Namespace }} rollout status deploy/{{ include "codepulse.fullname" . }}-orchestrator
 
+{{ if or .Values.postgresql.enabled .Values.redis.enabled -}}
+NOTE: the bundled {{ if .Values.postgresql.enabled }}Postgres{{ end }}{{ if and .Values.postgresql.enabled .Values.redis.enabled }} and {{ end }}{{ if .Values.redis.enabled }}Redis{{ end }} run as single
+pods without backups or failover. For production, set postgresql.enabled=false
+and redis.enabled=false and point postgresql.host and redis.url at managed
+instances.
+
+{{ end -}}
 {{ if not .Values.secrets.existingSecret -}}
 WARNING: secrets were passed through values and are stored in the release
 manifest. For anything beyond a test cluster, create the Secret separately and
