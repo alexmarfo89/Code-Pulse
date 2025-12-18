@@ -64,6 +64,7 @@ codepulse:
     issuer: ${JWT_ISSUER:codepulse-gateway}
 
   ml:
+    enabled: ${ML_ENABLED:true}
     base-url: ${ML_SERVICE_URL:http://ml-service:8000}
     # Budget for the ML leg of the pipeline. The end-to-end p95 target is 3s
     # and the three stages run concurrently, so any single stage exceeding

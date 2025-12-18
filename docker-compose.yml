@@ -106,6 +106,8 @@ services:
       JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env}
       JWT_ISSUER: ${JWT_ISSUER:-codepulse-gateway}
       ML_SERVICE_URL: http://ml-service:8000
+      # scripts/bench-pipeline.sh flips this to measure the no-ML path.
+      ML_ENABLED: ${ML_ENABLED:-true}
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
     ports:
       - "8080:8080"

@@ -4,6 +4,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.UUID;
 
+import com.codepulse.TestProperties;
 import com.codepulse.db.AnalysisRepository;
 import com.codepulse.db.PrEventRepository;
 import com.codepulse.domain.AnalysisFrame;
@@ -63,7 +64,7 @@ class PipelineOrchestratorTest {
     @BeforeEach
     void setUp() {
         pipeline = new PipelineOrchestrator(mlClient, staticAnalyzer, coverageDiffer,
-                prEventRepository, analysisRepository, analysisStream, metrics);
+                prEventRepository, analysisRepository, analysisStream, metrics, TestProperties.defaults());
 
         prEventId = UUID.randomUUID();
     }
@@ -171,6 +172,31 @@ class PipelineOrchestratorTest {
                 .verifyComplete();
 
         verify(analysisRepository).upsert(any(AnalysisResult.class));
+    }
+
+    @Test
+    @DisplayName("with ML disabled the model is never called and the stage is marked skipped")
+    void mlDisabledSkipsModel() {
+        pipeline = new PipelineOrchestrator(mlClient, staticAnalyzer, coverageDiffer,
+                prEventRepository, analysisRepository, analysisStream, metrics, TestProperties.withMlDisabled());
+        stubPersistence();
+        when(staticAnalyzer.analyze(anyString(), anyString()))
+                .thenReturn(Mono.just(StaticAnalysisReport.empty()));
+        when(coverageDiffer.diff(prEventId)).thenReturn(Mono.just(CoverageDelta.unavailable()));
+
+        StepVerifier.create(pipeline.process(request()))
+                .assertNext(frame -> {
+                    assertThat(frame.bugRiskScore()).isZero();
+                    assertThat(frame.stages()).filteredOn(s -> s.stage().equals("ml"))
+                            .singleElement()
+                            .satisfies(s -> {
+                                assertThat(s.status()).isEqualTo(StageTrace.STATUS_SKIPPED);
+                                assertThat(s.durationMs()).isZero();
+                            });
+                })
+                .verifyComplete();
+
+        verify(mlClient, never()).score(any(), anyString(), anyString());
     }
 
     @Test

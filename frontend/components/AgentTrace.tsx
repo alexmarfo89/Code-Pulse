@@ -24,6 +24,7 @@ const STATUS_TEXT: Record<string, string> = {
   ok: "text-slate-400",
   degraded: "text-risk-moderate",
   failed: "text-risk-severe",
+  skipped: "text-slate-500",
 };
 
 interface AgentTraceProps {
@@ -72,8 +73,10 @@ export function AgentTrace({ stages, pipelineMs, compact = false }: AgentTracePr
 
 function StageRow({ stage, scale, compact }: { stage: StageTrace; scale: number; compact: boolean }) {
   const status = stage.status.toLowerCase();
-  const width = Math.max(2, (stage.durationMs / scale) * 100);
+  const skipped = status === "skipped";
+  const width = skipped ? 0 : Math.max(2, (stage.durationMs / scale) * 100);
   const label = STAGE_LABEL[stage.stage] ?? stage.stage;
+  const duration = skipped ? "off" : formatMs(stage.durationMs);
 
   return (
     <li className={compact ? "grid grid-cols-[72px_1fr_44px] items-center gap-2" : ""}>
@@ -91,13 +94,13 @@ function StageRow({ stage, scale, compact }: { stage: StageTrace; scale: number;
           <span
             className={`block h-full rounded-full ${STATUS_BAR[status] ?? "bg-slate-500"} transition-[width] duration-500`}
             style={{ width: `${width}%` }}
-            title={`${label}: ${status}, ${formatMs(stage.durationMs)}`}
+            title={`${label}: ${status}, ${duration}`}
           />
         </span>
-        {!compact && <span className="w-14 text-right tabular-nums text-slate-500">{formatMs(stage.durationMs)}</span>}
+        {!compact && <span className="w-14 text-right tabular-nums text-slate-500">{duration}</span>}
       </div>
 
-      {compact && <span className="text-right text-[11px] tabular-nums text-slate-500">{formatMs(stage.durationMs)}</span>}
+      {compact && <span className="text-right text-[11px] tabular-nums text-slate-500">{duration}</span>}
     </li>
   );
 }

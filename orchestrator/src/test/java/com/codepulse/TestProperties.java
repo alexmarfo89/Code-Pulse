@@ -13,7 +13,7 @@ public final class TestProperties {
     public static CodePulseProperties defaults() {
         return new CodePulseProperties(
                 new CodePulseProperties.Jwt("test-secret-that-is-at-least-32-bytes", "codepulse-gateway"),
-                new CodePulseProperties.Ml("http://localhost:1", Duration.ofMillis(500), 1),
+                new CodePulseProperties.Ml(true, "http://localhost:1", Duration.ofMillis(500), 1),
                 new CodePulseProperties.StaticAnalysis(
                         true, Duration.ofSeconds(2),
                         "/nonexistent/pmd", "/nonexistent/checkstyle.jar", "/nonexistent/checks.xml",
@@ -26,7 +26,18 @@ public final class TestProperties {
         CodePulseProperties base = defaults();
         return new CodePulseProperties(
                 base.jwt(),
-                new CodePulseProperties.Ml(baseUrl, timeout, maxRetries),
+                new CodePulseProperties.Ml(true, baseUrl, timeout, maxRetries),
+                base.staticAnalysis(),
+                base.coverage(),
+                base.sse());
+    }
+
+    public static CodePulseProperties withMlDisabled() {
+        CodePulseProperties base = defaults();
+        CodePulseProperties.Ml ml = base.ml();
+        return new CodePulseProperties(
+                base.jwt(),
+                new CodePulseProperties.Ml(false, ml.baseUrl(), ml.timeout(), ml.maxRetries()),
                 base.staticAnalysis(),
                 base.coverage(),
                 base.sse());

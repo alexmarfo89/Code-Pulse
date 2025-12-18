@@ -3,6 +3,7 @@ package com.codepulse.pipeline;
 import java.util.ArrayList;
 import java.util.List;
 
+import com.codepulse.config.CodePulseProperties;
 import com.codepulse.db.AnalysisRepository;
 import com.codepulse.db.PrEventRepository;
 import com.codepulse.domain.AnalysisFrame;
@@ -24,6 +25,7 @@ import org.springframework.stereotype.Service;
 import reactor.core.publisher.Mono;
 import reactor.core.scheduler.Schedulers;
 import reactor.util.function.Tuple2;
+import reactor.util.function.Tuples;
 
 /**
  * Fans a pull request out across the three analysis stages and merges the
@@ -54,6 +56,7 @@ public class PipelineOrchestrator {
     private final AnalysisRepository analysisRepository;
     private final AnalysisStream analysisStream;
     private final PipelineMetrics metrics;
+    private final boolean mlEnabled;
 
     public PipelineOrchestrator(
             MlServiceClient mlClient,
@@ -62,7 +65,8 @@ public class PipelineOrchestrator {
             PrEventRepository prEventRepository,
             AnalysisRepository analysisRepository,
             AnalysisStream analysisStream,
-            PipelineMetrics metrics) {
+            PipelineMetrics metrics,
+            CodePulseProperties properties) {
         this.mlClient = mlClient;
         this.staticAnalyzer = staticAnalyzer;
         this.coverageDiffer = coverageDiffer;
@@ -70,6 +74,10 @@ public class PipelineOrchestrator {
         this.analysisRepository = analysisRepository;
         this.analysisStream = analysisStream;
         this.metrics = metrics;
+        this.mlEnabled = properties.ml().enabled();
+        if (!mlEnabled) {
+            log.warn("ML stage disabled by configuration; bug-risk scores will be 0");
+        }
     }
 
     /** Records the delivery, analyses it and publishes the resulting frame. */
@@ -101,8 +109,9 @@ public class PipelineOrchestrator {
      * all start at once and the merge waits only for the slowest.
      */
     private Mono<AnalysisResult> analyse(PrEvent event, String language) {
-        Mono<Tuple2<Long, MlScore>> ml =
-                mlClient.score(event.getId(), event.getDiffText(), language).elapsed();
+        Mono<Tuple2<Long, MlScore>> ml = mlEnabled
+                ? mlClient.score(event.getId(), event.getDiffText(), language).elapsed()
+                : Mono.just(Tuples.of(0L, MlScore.degraded(event.getId().toString())));
 
         Mono<Tuple2<Long, StaticAnalysisReport>> statics =
                 staticAnalyzer.analyze(event.getDiffText(), language).elapsed();
@@ -130,17 +139,21 @@ public class PipelineOrchestrator {
                 .subscribeOn(Schedulers.boundedElastic());
     }
 
-    private static List<StageTrace> traces(
+    private List<StageTrace> traces(
             long mlMs, MlScore mlScore,
             long staticMs, StaticAnalysisReport staticReport,
             long coverageMs, CoverageDelta coverage) {
 
         List<StageTrace> traces = new ArrayList<>(3);
 
-        traces.add(mlScore.degraded()
-                ? StageTrace.degraded(STAGE_ML, mlMs, "model unavailable, score withheld")
-                : StageTrace.ok(STAGE_ML, mlMs, String.format(
-                        "bug risk %.2f, complexity %.2f", mlScore.bugRiskScore(), mlScore.complexityScore())));
+        if (!mlEnabled) {
+            traces.add(StageTrace.skipped(STAGE_ML, "disabled by ML_ENABLED=false"));
+        } else if (mlScore.degraded()) {
+            traces.add(StageTrace.degraded(STAGE_ML, mlMs, "model unavailable, score withheld"));
+        } else {
+            traces.add(StageTrace.ok(STAGE_ML, mlMs, String.format(
+                    "bug risk %.2f, complexity %.2f", mlScore.bugRiskScore(), mlScore.complexityScore())));
+        }
 
         traces.add(staticReport.degraded()
                 ? StageTrace.degraded(STAGE_STATIC, staticMs, "one or more analysers failed")

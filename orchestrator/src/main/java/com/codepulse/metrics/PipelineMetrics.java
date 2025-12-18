@@ -61,12 +61,11 @@ public class PipelineMetrics {
                 .maximumExpectedValue(Duration.ofSeconds(30))
                 .register(registry);
 
+        // Fixed decile buckets: Micrometer's generated histogram needs a
+        // minimum above zero, and a score of exactly 0 is common.
         this.bugRiskSummary = DistributionSummary.builder(BUG_RISK_SUMMARY)
                 .description("Distribution of predicted bug-risk scores")
-                .publishPercentileHistogram()
-                .minimumExpectedValue(0.0)
-                .maximumExpectedValue(1.0)
-                .scale(1.0)
+                .serviceLevelObjectives(0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0)
                 .register(registry);
 
         Gauge.builder(SSE_SUBSCRIBERS, analysisStream, AnalysisStream::subscriberCount)
@@ -80,6 +79,11 @@ public class PipelineMetrics {
         bugRiskSummary.record(bugRiskScore);
 
         for (StageTrace stage : stages) {
+            // A disabled stage did no work; recording it would drag the stage
+            // latency toward zero and count a configuration choice as a fault.
+            if (StageTrace.STATUS_SKIPPED.equals(stage.status())) {
+                continue;
+            }
             stageTimer(stage.stage()).record(Duration.ofMillis(stage.durationMs()));
             if (!StageTrace.STATUS_OK.equals(stage.status())) {
                 degradedCounter(stage.stage()).increment();

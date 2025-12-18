@@ -1,10 +1,14 @@
 COMPOSE ?= docker compose
 PYTHON ?= python
 HELM ?= helm
+K6 ?= k6
+
+# Exported value wins; otherwise read from .env without sourcing the whole file.
+WEBHOOK_SECRET = $(or $(GITHUB_WEBHOOK_SECRET),$(shell sed -n 's/^GITHUB_WEBHOOK_SECRET=//p' .env 2>/dev/null | tail -n 1 | tr -d "\"'\r"))
 
 .DEFAULT_GOAL := help
 
-.PHONY: help up down restart logs ps seed user \
+.PHONY: help up down restart logs ps seed bench loadtest user \
         test test-gateway test-orchestrator test-ml test-frontend \
         lint lint-go lint-java lint-frontend \
         build migrate psql redis-cli helm-lint helm-template clean
@@ -33,8 +37,16 @@ ps: ## Show container status and health
 
 # --- Data -------------------------------------------------------------------
 
-seed: ## Push sample pull requests through the pipeline
-	$(PYTHON) scripts/seed.py
+seed: ## Push 200 synthetic signed PR webhooks through the pipeline (COUNT=, RATE=)
+	@GITHUB_WEBHOOK_SECRET="$(WEBHOOK_SECRET)" $(PYTHON) scripts/seed-prs.py --count $(or $(COUNT),200) --rate $(or $(RATE),10)
+
+bench: ## A/B benchmark: full pipeline vs ML stage disabled (COUNT=, RATE=)
+	@GITHUB_WEBHOOK_SECRET="$(WEBHOOK_SECRET)" PYTHON=$(PYTHON) COMPOSE="$(COMPOSE)" bash scripts/bench-pipeline.sh
+
+loadtest: ## k6 webhook storm at 200 rps (RATE=, DURATION=)
+	@mkdir -p bench
+	@$(K6) run -e GITHUB_WEBHOOK_SECRET="$(WEBHOOK_SECRET)" -e RATE=$(or $(RATE),200) -e DURATION=$(or $(DURATION),5m) \
+		-e SUMMARY_PATH=bench/loadtest-summary.json scripts/loadtest.js
 
 user: ## Create a dashboard login (EMAIL=you@example.com)
 	@test -n "$(EMAIL)" || { echo "usage: make user EMAIL=you@example.com"; exit 1; }

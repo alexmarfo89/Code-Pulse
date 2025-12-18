@@ -35,6 +35,8 @@ npm-debug.log*
 # Tooling output
 coverage/
 reports/
+bench/
+loadtest-summary.json
 *.log
 
 # Editors / OS

@@ -136,6 +136,9 @@ gateway:
 
 orchestrator:
   replicaCount: 2
+  # false skips the ML stage entirely (scores read 0); only for benchmarking
+  # or riding out an ML outage without paying the per-request timeout.
+  mlEnabled: true
   image:
     name: codepulse-orchestrator
     tag: ""

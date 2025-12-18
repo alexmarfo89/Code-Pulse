@@ -25,11 +25,14 @@ public record CodePulseProperties(
     }
 
     /**
+     * @param enabled    when false the ML stage is skipped outright, which is
+     *                   how the bench measures the pipeline without the model
      * @param baseUrl    root URL of the Python ML service
      * @param timeout    per-attempt budget for a scoring call
      * @param maxRetries retries for transient failures only
      */
     public record Ml(
+            @DefaultValue("true") boolean enabled,
             @DefaultValue("http://ml-service:8000") String baseUrl,
             @DefaultValue("2500ms") Duration timeout,
             @DefaultValue("1") int maxRetries) {

@@ -41,7 +41,7 @@ export interface CoverageDelta {
 
 export interface StageTrace {
   stage: string;
-  status: "ok" | "degraded" | "failed" | string;
+  status: "ok" | "degraded" | "failed" | "skipped" | string;
   durationMs: number;
   detail: string | null;
 }
