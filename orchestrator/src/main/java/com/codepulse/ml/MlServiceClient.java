@@ -3,7 +3,6 @@ package com.codepulse.ml;
 import java.io.IOException;
 import java.time.Duration;
 import java.util.UUID;
-import java.util.concurrent.TimeoutException;
 
 import com.codepulse.config.CodePulseProperties;
 import com.codepulse.domain.MlScore;
@@ -12,6 +11,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.web.reactive.function.client.WebClient;
+import org.springframework.web.reactive.function.client.WebClientRequestException;
 import org.springframework.web.reactive.function.client.WebClientResponseException;
 
 import reactor.core.publisher.Mono;
@@ -48,8 +48,11 @@ public class MlServiceClient {
                 .bodyValue(new ScoreRequest(prId, diffText, language))
                 .retrieve()
                 .bodyToMono(MlScore.class)
-                .timeout(timeout)
                 .retryWhen(retrySpec(prId))
+                // One deadline for the whole leg, retries included. A
+                // per-attempt deadline would let a retry double the stage's
+                // latency and break the end-to-end budget it exists to protect.
+                .timeout(timeout)
                 .doOnNext(score -> log.debug("ml score received pr={} bugRisk={} complexity={}",
                         prId, score.bugRiskScore(), score.complexityScore()))
                 .onErrorResume(error -> {
@@ -77,7 +80,9 @@ public class MlServiceClient {
             return http.getStatusCode().is5xxServerError()
                     || http.getStatusCode().value() == 429;
         }
-        return error instanceof TimeoutException || error instanceof IOException;
+        // No response at all: refused, reset, or the socket read timed out.
+        // WebClient wraps these, so the IOException is only the cause.
+        return error instanceof WebClientRequestException || error instanceof IOException;
     }
 
     private static String describe(Throwable error) {

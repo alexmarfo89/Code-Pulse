@@ -12,6 +12,7 @@ import com.codepulse.domain.MlScore;
 import okhttp3.mockwebserver.MockResponse;
 import okhttp3.mockwebserver.MockWebServer;
 import okhttp3.mockwebserver.RecordedRequest;
+import okhttp3.mockwebserver.SocketPolicy;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -142,5 +143,41 @@ class MlServiceClientTest {
         StepVerifier.create(clientWith(Duration.ofMillis(200), 0).score(UUID.randomUUID(), "diff", "java"))
                 .assertNext(score -> assertThat(score.degraded()).isTrue())
                 .verifyComplete();
+    }
+
+    @Test
+    @DisplayName("retries never stretch the stage past its latency budget")
+    void retriesStayInsideBudget() {
+        for (int i = 0; i < 4; i++) {
+            server.enqueue(new MockResponse()
+                    .setHeader("Content-Type", "application/json")
+                    .setBody("{\"pr_id\":\"x\",\"bug_risk_score\":0.5,\"complexity_score\":0.5,\"issues\":[]}")
+                    .setBodyDelay(2, java.util.concurrent.TimeUnit.SECONDS));
+        }
+
+        Duration elapsed = StepVerifier.create(
+                        clientWith(Duration.ofMillis(300), 3).score(UUID.randomUUID(), "diff", "java"))
+                .assertNext(score -> assertThat(score.degraded()).isTrue())
+                .verifyComplete();
+
+        assertThat(elapsed).isLessThan(Duration.ofMillis(900));
+    }
+
+    @Test
+    @DisplayName("retries a dropped connection, which arrives wrapped rather than as an IOException")
+    void retriesDroppedConnection() {
+        server.enqueue(new MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AT_START));
+        server.enqueue(new MockResponse()
+                .setHeader("Content-Type", "application/json")
+                .setBody("{\"pr_id\":\"x\",\"bug_risk_score\":0.4,\"complexity_score\":0.2,\"issues\":[]}"));
+
+        StepVerifier.create(clientWith(Duration.ofSeconds(5), 1).score(UUID.randomUUID(), "diff", "java"))
+                .assertNext(score -> {
+                    assertThat(score.degraded()).isFalse();
+                    assertThat(score.bugRiskScore()).isEqualTo(0.4);
+                })
+                .verifyComplete();
+
+        assertThat(server.getRequestCount()).isEqualTo(2);
     }
 }
