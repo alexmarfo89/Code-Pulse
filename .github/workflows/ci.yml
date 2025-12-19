@@ -1,10 +1,12 @@
 name: ci
 
 on:
-  push:
-    branches: [main]
   pull_request:
     branches: [main]
+  # Pushes to main and release tags run this through release.yml, which gates
+  # the image build on it. A separate push trigger here would share the
+  # concurrency group below and cancel one run with the other.
+  workflow_call:
 
 concurrency:
   group: ci-${{ github.ref }}

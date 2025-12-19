@@ -25,8 +25,13 @@ env:
   REGISTRY: ghcr.io
 
 jobs:
+  test:
+    name: test
+    uses: ./.github/workflows/ci.yml
+
   build:
     name: build ${{ matrix.service }}
+    needs: test
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.version.outputs.version }}
