@@ -5,11 +5,15 @@ codepulse/
 ├── gateway/                Go 1.22 edge service (Gin)
 │   ├── cmd/gateway/        process entrypoint
 │   └── internal/
-│       ├── auth/           JWT issue + validate
+│       ├── auth/           JWT issue + validate, service tokens
+│       ├── config/         environment configuration
+│       ├── httpx/          CORS middleware
 │       ├── metrics/        Prometheus collectors
+│       ├── promql/         fixed latency queries for the Metrics page
 │       ├── proxy/          reverse proxy to orchestrator
 │       ├── redis/          sliding-window rate limiter
-│       ├── webhook/        HMAC-SHA256 signature validation
+│       ├── store/          user lookup for login
+│       ├── webhook/        HMAC-SHA256 validation, event normalisation
 │       └── ws/             WebSocket fan-out hub
 │
 ├── orchestrator/           Java 21 Spring Boot WebFlux
@@ -41,8 +45,8 @@ codepulse/
 │   ├── grafana/            datasource + dashboard provisioning
 │   └── k8s/helm/codepulse/ Helm chart
 │
-├── scripts/                seed, benchmark, load test
-└── docs/                   architecture notes
+├── scripts/                seed-prs.py, bench-pipeline.sh, loadtest.js (k6), create_user.py
+└── docs/                   ARCHITECTURE.md (latency budget, pgvector, failure modes)
 ```
 
 ## Data flow
