@@ -17,7 +17,7 @@ scrape_configs:
           service: gateway
 
   - job_name: orchestrator
-    metrics_path: /actuator/prometheus
+    metrics_path: /metrics
     static_configs:
       - targets: ["orchestrator:8080"]
         labels:

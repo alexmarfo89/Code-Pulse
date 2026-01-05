@@ -7,7 +7,7 @@ selector.
 {{- $root := . -}}
 {{- $components := list
       (dict "name" "gateway" "path" "/metrics" "port" .Values.gateway.service.port)
-      (dict "name" "orchestrator" "path" "/actuator/prometheus" "port" .Values.orchestrator.service.port)
+      (dict "name" "orchestrator" "path" "/metrics" "port" .Values.orchestrator.service.port)
       (dict "name" "ml-service" "path" "/metrics" "port" .Values.mlService.service.port)
 -}}
 {{- range $component := $components }}

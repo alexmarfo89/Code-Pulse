@@ -43,6 +43,7 @@ public class SecurityConfig {
     /** Endpoints reachable without a token: probes and metrics scraping. */
     private static final String[] PUBLIC_PATHS = {
         "/health",
+        "/metrics",
         "/actuator/health",
         "/actuator/health/**",
         "/actuator/info",
