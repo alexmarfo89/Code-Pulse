@@ -7,7 +7,7 @@ import { useEffect, useState } from "react";
 import { AgentTrace } from "@/components/AgentTrace";
 import { AppShell } from "@/components/AppShell";
 import { AuthGuard } from "@/components/AuthGuard";
-import { CoverageHeatmap } from "@/components/CoverageHeatmap";
+import { CoverageDiff } from "@/components/CoverageDiff";
 import { IssueTable } from "@/components/IssueTable";
 import { RiskGauge } from "@/components/RiskGauge";
 import { ApiError, getAnalysis, type AnalysisDetail } from "@/lib/api";
@@ -96,7 +96,7 @@ function PrDetail() {
 
         <div className="space-y-6">
           <AgentTrace stages={analysis.stages ?? []} />
-          <CoverageHeatmap coverage={analysis.coverage} />
+          <CoverageDiff coverage={analysis.coverage} />
           <IssueTable issues={analysis.issues} />
         </div>
       </div>

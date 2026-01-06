@@ -4,7 +4,7 @@ import { percent, signedPercent } from "@/lib/format";
 /** Deltas below this are rounding noise and render as neutral. */
 const NEUTRAL_BAND = 0.001;
 
-export function CoverageHeatmap({ coverage }: { coverage: CoverageDelta | null }) {
+export function CoverageDiff({ coverage }: { coverage: CoverageDelta | null }) {
   if (!coverage?.available) {
     return (
       <div className="panel px-4 py-8 text-center">
