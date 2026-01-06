@@ -36,13 +36,15 @@ Requires Docker with Compose v2. The seed script needs Python 3.11+; the load
 test needs [k6](https://k6.io).
 
 ```bash
-cp .env.example .env            # set GITHUB_WEBHOOK_SECRET and JWT_SECRET (32+ bytes); HF_TOKEN optional
-make up                         # build and start the stack
-make user EMAIL=you@example.com # create a dashboard login (prompts for a password)
-make seed                       # push 200 synthetic, signed PR webhooks through the pipeline
+cp .env.example .env                 # set GITHUB_WEBHOOK_SECRET and JWT_SECRET (32+ bytes); HF_TOKEN optional
+make up                              # build and start the stack
+pip install -r scripts/requirements.txt
+make seed                            # demo login + 200 synthetic, signed PR webhooks through the pipeline
 ```
 
-Then open the dashboard and watch the feed fill in.
+Then sign in at http://localhost:3000 as **demo@codepulse.dev** /
+**codepulse-demo** and watch the feed fill in. For your own login, run
+`make user EMAIL=you@example.com` (prompts for a password).
 
 | URL                             | What |
 | ------------------------------- | ---- |
@@ -68,8 +70,8 @@ relays the event must attach the fetched diff as a top-level `diff_text` field
 | --- | --- |
 | `make up` / `down` / `restart` | Start, stop (with volumes), or recreate the stack |
 | `make logs` / `ps` | Follow logs; show container health |
-| `make seed` | 200 synthetic PR webhooks at 10/s across 20 repos (`COUNT=`, `RATE=`), with a latency report |
-| `make bench` | A/B benchmark: same PRs with the ML stage on and off; fails if the ML arm misses the SLO |
+| `make seed` | Demo login, then 200 synthetic PR webhooks at 10/s across 20 repos (`COUNT=`, `RATE=`), with latency and detection-accuracy reports |
+| `make bench` | A/B benchmark: same PRs with the ML stage on and off; latency and accuracy delta; fails if the ML arm misses the SLO |
 | `make loadtest` | k6 open-loop webhook storm at 200 rps (`RATE=`, `DURATION=`), thresholds = SLOs |
 | `make user EMAIL=` | Create a dashboard login |
 | `make test` | All suites: Go with `-race`, JUnit + JaCoCo, pytest with coverage gate, frontend type-check and build |

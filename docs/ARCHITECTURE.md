@@ -218,8 +218,8 @@ shows which stages degraded, and
 
 | Command | What it measures |
 | --- | --- |
-| `make seed` | 200 synthetic, signed PR webhooks across 20 repositories at 10/s; prints end-to-end and per-stage p50/p95/p99 |
-| `make bench` | The same PR set twice, with ML on and off (orchestrator recreated with `ML_ENABLED`), and the ML stage's share of end-to-end latency; fails if the ML arm misses the SLO |
+| `make seed` | 200 synthetic, signed PR webhooks across 20 repositories at 10/s; prints end-to-end and per-stage p50/p95/p99, plus detection accuracy against the generator's ground truth |
+| `make bench` | The same PR set twice, with ML on and off (orchestrator recreated with `ML_ENABLED`). Reports the latency cost of the ML stage and the accuracy delta: the bug-risk score vs static findings alone (accuracy, precision, recall, F1, AUC). Fails if the ML arm misses the SLO |
 | `make loadtest` | k6 open-loop storm at 200 rps over 50 repositories; thresholds are the pipeline SLOs |
 
 Watch the Metrics page or Grafana while these run: the gateway's own p99 and

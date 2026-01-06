@@ -15,10 +15,16 @@ instead of six samples on repeat. A fixed --seed reproduces a run exactly.
 
 The webhook answers with the finished analysis, so the latency printed at the
 end is the true end-to-end pipeline time, and the per-stage breakdown comes
-from the orchestrator's own trace. scripts/bench-pipeline.sh builds on this.
+from the orchestrator's own trace. Because the generator knows which diffs it
+seeded with risky patterns, the report also scores detection accuracy against
+that ground truth. scripts/bench-pipeline.sh builds on both.
+
+Before seeding it creates (or resets) the demo login demo@codepulse.dev /
+codepulse-demo directly in Postgres; pass --no-demo-user to skip that.
 
 Requires the stack to be up (`make up`) and GITHUB_WEBHOOK_SECRET to match the
-gateway's. Standard library only.
+gateway's. Seeding uses the standard library only; the demo account needs
+scripts/requirements.txt (bcrypt, psycopg2) and is skipped without them.
 """
 
 from __future__ import annotations
@@ -339,6 +345,13 @@ class SyntheticPr:
     author: str
     diff: str
     profile: str
+    # Ground truth for the accuracy report: how many deliberately risky blocks
+    # went into the diff. A pull request is labelled risky when this is > 0.
+    risky_blocks: int
+
+    @property
+    def risky(self) -> bool:
+        return self.risky_blocks > 0
 
 
 def _render(block: tuple[str, ...], noun: str, rng: random.Random) -> list[str]:
@@ -373,6 +386,7 @@ def generate(index: int, base_number: int, rng: random.Random) -> SyntheticPr:
     noun = rng.choice(NOUNS)
 
     files = []
+    risky_blocks = 0
     for _ in range(rng.choices((1, 2, 3), weights=(5, 3, 2))[0]):
         lines: list[str] = []
         used: set[tuple[str, ...]] = set()
@@ -383,6 +397,7 @@ def generate(index: int, base_number: int, rng: random.Random) -> SyntheticPr:
                 continue
             block = rng.choice(fresh)
             used.add(block)
+            risky_blocks += pool is language.risky
             lines.extend(_render(block, noun, rng))
             lines.append("")
         if not lines:
@@ -403,6 +418,7 @@ def generate(index: int, base_number: int, rng: random.Random) -> SyntheticPr:
         author=rng.choice(AUTHORS),
         diff="".join(files),
         profile=profile[0],
+        risky_blocks=risky_blocks,
     )
 
 
@@ -507,10 +523,81 @@ def distribution(values: list[float]) -> dict:
     }
 
 
+ML_TOOLS = frozenset({"codebert"})
+
+
+def classification(pairs: list[tuple[bool, bool]]) -> dict:
+    """Confusion-matrix metrics for (actual, predicted) pairs."""
+    tp = sum(1 for actual, predicted in pairs if actual and predicted)
+    fp = sum(1 for actual, predicted in pairs if not actual and predicted)
+    fn = sum(1 for actual, predicted in pairs if actual and not predicted)
+    tn = len(pairs) - tp - fp - fn
+
+    def ratio(num: int, den: int) -> float | None:
+        return round(num / den, 4) if den else None
+
+    precision, recall = ratio(tp, tp + fp), ratio(tp, tp + fn)
+    f1 = (round(2 * precision * recall / (precision + recall), 4)
+          if precision is not None and recall is not None and precision + recall else None)
+    return {
+        "evaluated": len(pairs),
+        "accuracy": ratio(tp + tn, len(pairs)),
+        "precision": precision,
+        "recall": recall,
+        "f1": f1,
+        "confusion": {"tp": tp, "fp": fp, "fn": fn, "tn": tn},
+    }
+
+
+def roc_auc(scored: list[tuple[bool, float]]) -> float | None:
+    """Probability a random risky PR outscores a random clean one (ties count half)."""
+    positives = [score for actual, score in scored if actual]
+    negatives = [score for actual, score in scored if not actual]
+    if not positives or not negatives:
+        return None
+    wins = sum(1.0 if p > n else 0.5 if p == n else 0.0 for p in positives for n in negatives)
+    return round(wins / (len(positives) * len(negatives)), 4)
+
+
+def quality(outcomes: list[Outcome], threshold: float) -> dict:
+    """Scores both detectors against the generator's ground truth.
+
+    ``ml`` judges the bug-risk score, and only on frames whose ML stage
+    actually ran: a skipped or degraded stage reports 0, which would be
+    scored as a confident "clean" verdict it never made. ``static`` is the
+    signal available without ML at all: did PMD or Checkstyle flag anything.
+    """
+    labelled = [(o.pr.risky, o.frame) for o in outcomes if 200 <= o.status < 300 and isinstance(o.frame, dict)]
+
+    ml_scored = []
+    for risky, frame in labelled:
+        ml = next((s for s in frame.get("stages") or [] if s.get("stage") == "ml"), None)
+        if ml and ml.get("status") == "ok" and "bugRiskScore" in frame:
+            ml_scored.append((risky, float(frame["bugRiskScore"])))
+
+    static_pairs = [
+        (risky, any(issue.get("tool") not in ML_TOOLS for issue in frame.get("issues") or []))
+        for risky, frame in labelled
+    ]
+
+    ml_report = None
+    if ml_scored:
+        ml_report = classification([(risky, score >= threshold) for risky, score in ml_scored])
+        ml_report["auc"] = roc_auc(ml_scored)
+    return {
+        "labelled": len(labelled),
+        "risky_share": round(sum(r for r, _ in labelled) / len(labelled), 4) if labelled else None,
+        "threshold": threshold,
+        "ml": ml_report,
+        "static": classification(static_pairs) if static_pairs else None,
+    }
+
+
 @dataclass
 class Summary:
     outcomes: list[Outcome] = field(default_factory=list)
     wall_seconds: float = 0.0
+    risk_threshold: float = 0.5
 
     def as_dict(self) -> dict:
         ok = [o for o in self.outcomes if 200 <= o.status < 300]
@@ -539,6 +626,7 @@ class Summary:
             "stage_status": {name: dict(counts) for name, counts in sorted(stage_status.items())},
             "bug_risk_mean": round(sum(risks) / len(risks), 4) if risks else None,
             "profiles": dict(Counter(o.pr.profile for o in self.outcomes)),
+            "quality": quality(self.outcomes, self.risk_threshold),
         }
 
 
@@ -563,6 +651,60 @@ def print_report(report: dict) -> None:
     if report["bug_risk_mean"] is not None:
         print(f"mean bug risk {report['bug_risk_mean']:.3f}   profiles {report['profiles']}")
 
+    q = report["quality"]
+    if q["labelled"]:
+        print()
+        print(f"detection vs ground truth ({q['labelled']} PRs, {q['risky_share']:.0%} risky, "
+              f"ML threshold {q['threshold']})")
+        print(f"{'':<16}{'accuracy':>10}{'precision':>11}{'recall':>9}{'f1':>8}{'auc':>8}{'n':>6}")
+        for name in ("ml", "static"):
+            m = q[name]
+            if m is None:
+                print(f"{name:<16}{'not available':>52}")
+                continue
+            cells = [_pct(m["accuracy"]), _pct(m["precision"]), _pct(m["recall"]), _pct(m["f1"]),
+                     _pct(m.get("auc"))]
+            print(f"{name:<16}{cells[0]:>10}{cells[1]:>11}{cells[2]:>9}{cells[3]:>8}{cells[4]:>8}{m['evaluated']:>6}")
+
+
+def _pct(value: float | None) -> str:
+    return "-" if value is None else f"{value:.0%}"
+
+
+DEMO_EMAIL = "demo@codepulse.dev"
+DEMO_PASSWORD = "codepulse-demo"
+
+
+def ensure_demo_user() -> str:
+    """Creates (or resets) the demo login so a fresh stack is usable at once.
+
+    Goes straight to Postgres like scripts/create_user.py, since the gateway
+    has no signup endpoint. Failure is reported, not fatal: seeding itself
+    only needs the webhook.
+    """
+    try:
+        import bcrypt
+        import psycopg2
+    except ImportError:
+        return "demo account skipped: pip install -r scripts/requirements.txt"
+
+    import create_user
+
+    password_hash = bcrypt.hashpw(DEMO_PASSWORD.encode(), bcrypt.gensalt(12)).decode()
+    try:
+        connection = psycopg2.connect(create_user.dsn(), connect_timeout=5)
+    except psycopg2.Error as error:
+        return f"demo account skipped: cannot reach Postgres ({str(error).strip().splitlines()[0]})"
+    try:
+        with connection, connection.cursor() as cursor:
+            cursor.execute(create_user.UPSERT, (DEMO_EMAIL, password_hash))
+            _, created = cursor.fetchone()
+    except psycopg2.Error as error:
+        return f"demo account skipped: {str(error).strip().splitlines()[0]}"
+    finally:
+        connection.close()
+    return f"demo account {'created' if created else 'reset'}: {DEMO_EMAIL} / {DEMO_PASSWORD}"
+
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -575,10 +717,16 @@ def main() -> int:
     parser.add_argument("--seed", type=int, default=None, help="Reproduce an earlier run exactly.")
     parser.add_argument("--json", type=Path, default=None, help="Write the summary as JSON to this path.")
     parser.add_argument("--quiet", action="store_true", help="Only print the summary.")
+    parser.add_argument("--risk-threshold", type=float, default=0.5,
+                        help="Bug-risk score at or above which the ML verdict counts as 'risky'.")
+    parser.add_argument("--no-demo-user", action="store_true",
+                        help=f"Do not create the {DEMO_EMAIL} login.")
     args = parser.parse_args()
 
     if args.count < 1 or args.rate <= 0 or args.concurrency < 1:
         parser.error("--count, --rate and --concurrency must be positive")
+    if not 0.0 < args.risk_threshold < 1.0:
+        parser.error("--risk-threshold must be between 0 and 1")
 
     secret = os.environ.get("GITHUB_WEBHOOK_SECRET", "")
     if not secret:
@@ -589,7 +737,10 @@ def main() -> int:
     base_number = rng.randint(10_000, 90_000)
     prs = [generate(i, base_number, rng) for i in range(args.count)]
 
-    summary = Summary()
+    if not args.no_demo_user:
+        print(ensure_demo_user(), flush=True)
+
+    summary = Summary(risk_threshold=args.risk_threshold)
     lock = threading.Lock()
 
     def run(pr: SyntheticPr) -> None:

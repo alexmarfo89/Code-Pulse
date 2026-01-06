@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# A/B benchmark of the analysis pipeline: full path vs the ML stage switched off.
+# A/B benchmark of the analysis pipeline: full path vs the ML stage switched
+# off, reporting the latency and accuracy delta between the two.
 #
 # Both arms replay the same synthetic pull requests (same --seed), so the only
 # variable is the ML stage. The orchestrator is recreated between arms with
@@ -7,6 +8,11 @@
 #
 #   scripts/bench-pipeline.sh                  # 200 PRs per arm at 10/s
 #   COUNT=500 RATE=20 scripts/bench-pipeline.sh
+#
+# The report covers latency (end to end, client, per stage) and accuracy: the
+# generator knows which diffs carry risky patterns, so detection with ML (the
+# bug-risk score) is compared with detection without it (static analysis
+# findings alone) as accuracy, precision, recall and F1 deltas.
 #
 # Results land in bench/<timestamp>/{ml.json,no-ml.json,report.txt}. The ML
 # arm is also checked against the end-to-end SLO (p50 < 1.6s, p95 < 3.0s) and
@@ -74,10 +80,10 @@ run_arm() {
   # Warm the JIT, connection pools and (in the ML arm) the model before
   # measuring; the first requests after a restart are not representative.
   log "arm '$label': warming up with $WARMUP requests"
-  "$PYTHON" scripts/seed-prs.py --count "$WARMUP" --rate "$RATE" --seed 1 --quiet > /dev/null || true
+  "$PYTHON" scripts/seed-prs.py --count "$WARMUP" --rate "$RATE" --seed 1 --quiet --no-demo-user > /dev/null || true
 
   log "arm '$label': $COUNT requests at $RATE/s"
-  "$PYTHON" scripts/seed-prs.py --count "$COUNT" --rate "$RATE" --seed "$SEED" --quiet \
+  "$PYTHON" scripts/seed-prs.py --count "$COUNT" --rate "$RATE" --seed "$SEED" --quiet --no-demo-user \
     --json "$OUT/$label.json" | sed -n '/^delivered/,/^mean bug risk/p' >&2
 }
 
@@ -112,6 +118,26 @@ for stage in sorted(set(ml["stage_ms"]) | set(no_ml["stage_ms"])):
     a = ml["stage_ms"].get(stage, {}).get("p50")
     b = no_ml["stage_ms"].get(stage, {}).get("p50")
     print(f"{'stage ' + stage + ' p50':<22}{cell(a):>12}{cell(b):>12}")
+
+def pct(value):
+    return "-" if value is None else f"{value:.1%}"
+
+def pp(a, b):
+    return "-" if a is None or b is None else f"{(a - b) * 100:+.1f} pp"
+
+# Accuracy: the ML arm is judged on its bug-risk score; the no-ML arm on the
+# only signal it has left, whether static analysis flagged anything.
+with_ml = ml["quality"]["ml"]
+without_ml = no_ml["quality"]["static"]
+print()
+print(f"detection vs ground truth ({ml['quality']['labelled']} PRs, "
+      f"{pct(ml['quality']['risky_share'])} seeded risky, ML threshold {ml['quality']['threshold']})")
+print(f"{'':<22}{'ML on':>12}{'ML off':>12}{'delta':>20}")
+for metric in ("accuracy", "precision", "recall", "f1"):
+    a = with_ml[metric] if with_ml else None
+    b = without_ml[metric] if without_ml else None
+    print(f"{metric:<22}{pct(a):>12}{pct(b):>12}{pp(a, b):>20}")
+print(f"{'auc (ML score)':<22}{pct(with_ml.get('auc') if with_ml else None):>12}{'-':>12}")
 
 print()
 print(f"throughput            {ml['throughput_rps']:>10} {no_ml['throughput_rps']:>11} PR/s")
