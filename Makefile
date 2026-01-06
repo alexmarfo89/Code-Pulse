@@ -8,7 +8,7 @@ WEBHOOK_SECRET = $(or $(GITHUB_WEBHOOK_SECRET),$(shell sed -n 's/^GITHUB_WEBHOOK
 
 .DEFAULT_GOAL := help
 
-.PHONY: help up down restart logs ps seed bench loadtest user \
+.PHONY: help up down restart rebuild logs ps seed bench loadtest user deploy \
         test test-gateway test-orchestrator test-ml test-frontend \
         lint lint-go lint-java lint-frontend \
         build migrate psql redis-cli helm-lint helm-template clean
@@ -22,12 +22,15 @@ help: ## List available targets
 up: ## Build and start the full local stack
 	$(COMPOSE) up -d --build
 
-down: ## Stop the stack and remove volumes
-	$(COMPOSE) down -v
+down: ## Stop the stack (data volumes are kept)
+	$(COMPOSE) down
 
-restart: ## Recreate the stack from scratch
-	$(MAKE) down
+restart: ## Recreate the stack from scratch, deleting all data
+	$(COMPOSE) down -v
 	$(MAKE) up
+
+rebuild: ## Rebuild images and recreate every container, keeping data volumes
+	$(COMPOSE) up -d --build --force-recreate
 
 logs: ## Follow logs for every service
 	$(COMPOSE) logs -f
@@ -109,6 +112,13 @@ helm-lint: ## Lint the Helm chart
 
 helm-template: ## Render the chart to stdout
 	$(HELM) template codepulse infra/k8s/helm/codepulse $(HELM_DEV_SECRETS)
+
+NAMESPACE ?= codepulse
+
+deploy: ## helm upgrade --install into the current kube context (VALUES=my-values.yaml, NAMESPACE=)
+	@test -n "$(VALUES)" || { echo "usage: make deploy VALUES=path/to/values.yaml (secrets, ingress host)"; exit 1; }
+	$(HELM) upgrade --install codepulse infra/k8s/helm/codepulse \
+		--namespace $(NAMESPACE) --create-namespace -f $(VALUES) --atomic --timeout 10m
 
 clean: ## Remove build artefacts
 	rm -rf orchestrator/target frontend/.next frontend/out ml-service/.pytest_cache

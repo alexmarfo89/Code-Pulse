@@ -55,7 +55,7 @@ services:
       postgres:
         condition: service_healthy
     environment:
-      DB_HOST: postgres
+      DB_HOST: ${DB_HOST:-postgres}
       DB_PORT: "5432"
       DB_NAME: ${DB_NAME:-codepulse}
       DB_USER: ${DB_USER:-codepulse}
@@ -98,14 +98,14 @@ services:
         condition: service_healthy
     environment:
       SERVER_PORT: "8080"
-      DB_HOST: postgres
+      DB_HOST: ${DB_HOST:-postgres}
       DB_PORT: "5432"
       DB_NAME: ${DB_NAME:-codepulse}
       DB_USER: ${DB_USER:-codepulse}
       DB_PASSWORD: ${DB_PASSWORD:-codepulse}
       JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env}
       JWT_ISSUER: ${JWT_ISSUER:-codepulse-gateway}
-      ML_SERVICE_URL: http://ml-service:8000
+      ML_SERVICE_URL: ${ML_SERVICE_URL:-http://ml-service:8000}
       # scripts/bench-pipeline.sh flips this to measure the no-ML path.
       ML_ENABLED: ${ML_ENABLED:-true}
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
@@ -135,13 +135,13 @@ services:
       GATEWAY_PORT: "8081"
       GITHUB_WEBHOOK_SECRET: ${GITHUB_WEBHOOK_SECRET:?set GITHUB_WEBHOOK_SECRET in .env}
       JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env}
-      REDIS_URL: redis://redis:6379
+      REDIS_URL: ${REDIS_URL:-redis://redis:6379}
       RATE_LIMIT_RPS: ${RATE_LIMIT_RPS:-20}
-      ORCHESTRATOR_URL: http://orchestrator:8080
+      ORCHESTRATOR_URL: ${ORCHESTRATOR_URL:-http://orchestrator:8080}
       # Backs /observability/latency. Prometheus itself stays off the public
       # network; the gateway serves only fixed, authenticated queries.
       PROMETHEUS_URL: http://prometheus:9090
-      DB_HOST: postgres
+      DB_HOST: ${DB_HOST:-postgres}
       DB_NAME: ${DB_NAME:-codepulse}
       DB_USER: ${DB_USER:-codepulse}
       DB_PASSWORD: ${DB_PASSWORD:-codepulse}

@@ -68,7 +68,9 @@ relays the event must attach the fetched diff as a top-level `diff_text` field
 
 | Target | What it does |
 | --- | --- |
-| `make up` / `down` / `restart` | Start, stop (with volumes), or recreate the stack |
+| `make up` / `down` | Build and start the stack; stop it (data kept) |
+| `make rebuild` | Rebuild images and recreate every container, keeping data |
+| `make restart` | Wipe all data and start fresh |
 | `make logs` / `ps` | Follow logs; show container health |
 | `make seed` | Demo login, then 200 synthetic PR webhooks at 10/s across 20 repos (`COUNT=`, `RATE=`), with latency and detection-accuracy reports |
 | `make bench` | A/B benchmark: same PRs with the ML stage on and off; latency and accuracy delta; fails if the ML arm misses the SLO |
@@ -78,6 +80,7 @@ relays the event must attach the fetched diff as a top-level `diff_text` field
 | `make lint` | gofmt + go vet, PMD + Checkstyle, ESLint |
 | `make psql` / `redis-cli` | Shells into the local stores |
 | `make helm-lint` / `helm-template` | Lint or render the chart with development secrets |
+| `make deploy VALUES=` | `helm upgrade --install` into the current kube context with your values file |
 
 `seed`, `bench` and `loadtest` read `GITHUB_WEBHOOK_SECRET` from the
 environment or `.env`.
